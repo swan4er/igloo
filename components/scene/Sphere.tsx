@@ -95,7 +95,6 @@ export function Sphere() {
        */
       const phase = (block.ring + block.index) * CONFIG.pulse.spread
       const wave = 0.5 + 0.5 * Math.sin(time * CONFIG.pulse.speed + phase)
-      const pulse = wave * CONFIG.pulse.amount
 
       /*
        * Влияние курсора затухает по расстоянию колоколом: у самой
@@ -110,8 +109,12 @@ export function Sphere() {
         influence = Math.exp(-distanceSquared / radiusSquared)
       }
 
-      // Под курсором кирпич уходит вдвое дальше, чем в спокойной волне
-      const lift = CONFIG.hover.push * (pulse + influence)
+      /*
+       * Волна и курсор складываются: у каждого своя сила. При равных
+       * значениях под курсором кирпич уходит вдвое дальше, чем на
+       * гребне спокойной волны.
+       */
+      const lift = CONFIG.pulse.lift * wave + CONFIG.hover.push * influence
 
       target.copy(basePositions[i]).addScaledVector(directions[i], lift)
 
