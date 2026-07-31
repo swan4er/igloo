@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { createNoise4D } from 'simplex-noise'
-import { CanvasTexture, RepeatWrapping } from 'three'
+import { CanvasTexture, RepeatWrapping, type PlaneGeometry } from 'three'
 import { CONFIG } from '@/lib/config'
 import { hash01 } from '@/lib/hash'
+import { terrainHeight } from '@/lib/terrain-height'
 
 /**
  * Готовит бесшовную шумовую текстуру.
@@ -68,8 +69,31 @@ function createFogTexture(resolution: number): CanvasTexture {
 export function GroundFog() {
   const texture = useMemo(() => createFogTexture(CONFIG.groundFog.resolution), [])
   const offset = useRef(0)
+  const geometryRef = useRef<PlaneGeometry>(null)
 
   useEffect(() => () => texture.dispose(), [texture])
+
+  /*
+   * Туман повторяет форму земли и висит над ней на заданной высоте.
+   *
+   * Раньше это была ровная плоскость, и она резала холмы: там, где
+   * склон поднимался выше неё, по снегу шла отчётливая линия среза.
+   * Теперь вершины тумана берут ту же высоту, что и земля под ними,
+   * поэтому пелена обтекает любой рельеф.
+   */
+  useEffect(() => {
+    const geometry = geometryRef.current
+    if (!geometry) return
+
+    const position = geometry.attributes.position
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i)
+      const z = position.getY(i)
+      position.setZ(i, terrainHeight(x, z) + CONFIG.groundFog.height)
+    }
+    position.needsUpdate = true
+    geometry.computeVertexNormals()
+  }, [])
 
   useFrame((_, delta) => {
     offset.current += CONFIG.groundFog.driftSpeed * delta
@@ -79,11 +103,19 @@ export function GroundFog() {
   return (
     <mesh
       rotation={[-Math.PI / 2, 0, 0]}
-      position={[0, CONFIG.groundFog.height, 0]}
       // Туман — это дымка, он не должен ловить курсор и отбрасывать тень
       raycast={() => null}
     >
-      <planeGeometry args={[CONFIG.groundFog.size, CONFIG.groundFog.size, 1, 1]} />
+      {/* Сетка нужна частая: по ней туман повторяет форму земли */}
+      <planeGeometry
+        ref={geometryRef}
+        args={[
+          CONFIG.groundFog.size,
+          CONFIG.groundFog.size,
+          CONFIG.groundFog.segments,
+          CONFIG.groundFog.segments,
+        ]}
+      />
       <meshBasicMaterial
         map={texture}
         color={CONFIG.groundFog.color}

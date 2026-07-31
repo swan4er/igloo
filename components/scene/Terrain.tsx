@@ -2,43 +2,17 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { createNoise2D } from 'simplex-noise'
 import {
   ClampToEdgeWrapping,
-  Plane,
   Raycaster,
   Vector2,
-  Vector3,
   type PlaneGeometry,
 } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { SnowCanvas } from '@/lib/snow-canvas'
 import { useMaterialTextures } from '@/lib/use-material-textures'
-
-/**
- * Колокол с конечным радиусом: плавный купол внутри и ровно ноль за
- * его пределами.
- *
- * Обычная гауссова кривая для этого не годится: у неё бесконечный
- * хвост, и гора в сотне метров всё равно приподнимает землю под
- * сферой. Из-за такого хвоста объект однажды почти утонул в снегу.
- */
-function bell(distanceSquared: number, radius: number): number {
-  const t = distanceSquared / (radius * radius)
-  if (t >= 1) return 0
-  const falloff = 1 - t
-  return falloff * falloff
-}
-
-/** Детерминированный генератор для шума: не Math.random */
-function seededRandom(seed: number): () => number {
-  let state = seed >>> 0
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 4294967296
-  }
-}
+import { raycastTerrain, terrainHeight } from '@/lib/terrain-height'
 
 export function Terrain() {
   const geometryRef = useRef<PlaneGeometry>(null)
@@ -98,55 +72,14 @@ export function Terrain() {
       geometry.setAttribute('uv1', geometry.attributes.uv)
     }
 
-    const noise2D = createNoise2D(seededRandom(CONFIG.relief.seed))
     const position = geometry.attributes.position
-    const halfSize = CONFIG.terrain.planeSize / 2
 
     for (let i = 0; i < position.count; i++) {
-      const x = position.getX(i)
       /*
        * Плоскость лежит горизонтально, повёрнутая на прямой угол,
        * поэтому её вторая координата — это глубина сцены, мировая Z.
        */
-      const z = position.getY(i)
-
-      // Мелкий шум: фактура наста, одинаковая по всей равнине
-      let height = 0
-      for (const layer of CONFIG.relief.layers) {
-        height += noise2D(x * layer.scale, z * layer.scale) * layer.height
-      }
-
-      /*
-       * Рябь спокойнее в середине и сильнее у горизонта. Кривая
-       * гладкая, без порогов: любое «если дальше такого-то расстояния»
-       * оставляет на земле шов.
-       */
-      const distance = Math.min(1, Math.hypot(x, z) / halfSize)
-      const eased = distance * distance * (3 - 2 * distance)
-      height *=
-        CONFIG.relief.centerFlatness + eased * eased * CONFIG.relief.edgeGain
-
-      /*
-       * Крупные формы расставлены вручную. Каждая дюна — колокол:
-       * плавный холм без единого излома, поэтому соседние дюны
-       * складываются без швов и стыков.
-       *
-       * Воронка делается вычитанием такого же колокола поменьше:
-       * остаётся кольцевой вал с углублением в середине.
-       */
-      for (const dune of CONFIG.relief.dunes) {
-        const dx = x - dune.x
-        const dz = z - dune.z
-        const distanceSquared = dx * dx + dz * dz
-
-        height += dune.height * bell(distanceSquared, dune.radius)
-
-        if (dune.crater > 0) {
-          height -= dune.crater * bell(distanceSquared, dune.radius * 0.42)
-        }
-      }
-
-      position.setZ(i, height)
+      position.setZ(i, terrainHeight(position.getX(i), position.getY(i)))
     }
 
     position.needsUpdate = true
@@ -154,18 +87,33 @@ export function Terrain() {
   }, [segments])
 
   const raycaster = useMemo(() => new Raycaster(), [])
-  const groundPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), [])
-  const hit = useMemo(() => new Vector3(), [])
+  const hit = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
   const pointerVector = useMemo(() => new Vector2(), [])
 
   useFrame(() => {
     snow.fade()
-    // Проецируем курсор на плоскость земли и оставляем там отпечаток
+
+    /*
+     * Курсор ищет точку на самом снегу, а не на условной плоскости под
+     * ним. Пока луч пересекался с плоскостью нулевого уровня, отпечаток
+     * уезжал вверх по склону: у подножия дюны луч уходил под неё и
+     * встречал плоскость уже за вершиной.
+     */
     pointerVector.set(pointer.x, pointer.y)
     raycaster.setFromCamera(pointerVector, camera)
-    if (raycaster.ray.intersectPlane(groundPlane, hit)) {
-      snow.stamp(hit.x, hit.z, CONFIG.terrain.brushRadius)
-    }
+
+    const { origin, direction } = raycaster.ray
+    const found = raycastTerrain(
+      origin.x,
+      origin.y,
+      origin.z,
+      direction.x,
+      direction.y,
+      direction.z,
+      hit
+    )
+
+    if (found) snow.stamp(hit.x, hit.z, CONFIG.terrain.brushRadius)
   })
 
   return (
