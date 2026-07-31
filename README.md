@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CRYO
 
-## Getting Started
+Демо WebGL-лендинга для ролика о вайбкодинге: парящая ледяная сфера из
+кирпичей над заснеженной равниной, деформация снега курсором, глитч-переход в
+обычный лендинг.
 
-First, run the development server:
+## Запуск
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run assets   # скачать текстуры и панораму неба (нужно один раз)
+npm run dev      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Другие команды:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build    # production-сборка
+npm run test     # тесты чистых функций
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Ассеты в репозитории не хранятся: `npm run assets` качает их с ambientCG и
+Poly Haven, распаковывает и конвертирует в WebP. Всё под лицензией CC0, см.
+`public/CREDITS.md`.
 
-## Learn More
+## Где что менять
 
-To learn more about Next.js, take a look at the following resources:
+Все настройки сцены собраны в одном файле — `lib/config.ts`. Ни одной
+числовой константы в компонентах нет, это сознательное решение: правишь одно
+число, видишь результат.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Самое полезное для экспериментов:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Параметр | Что делает |
+|---|---|
+| `sphere.rings` | Сколько колец кирпичей. Больше — мельче кладка |
+| `sphere.gap` | Ширина щелей между кирпичами |
+| `sphere.bevel` | Скругление рёбер. В ноль не ставить: именно фаска собирает свет |
+| `holes.sides`, `holes.width`, `holes.rings` | Сколько окон по бокам и какого размера |
+| `coreLight.intensity` | Сила света внутри сферы |
+| `material.emissiveBase` | Насколько лёд светится сам |
+| `terrain.color` | Альбедо снега: насколько сильно он отражает свет |
+| `relief.layers` | Слои шума, из которых складывается рельеф |
+| `camera.positions` | Ключевые точки пролёта камеры |
+| `effects.bloomThreshold` | Порог свечения. Опустите — засветится вся сцена |
 
-## Deploy on Vercel
+## Как это устроено
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Страница — один непрерывный скролл. Первая секция высотой в четыре экрана
+работает линейкой: холст со сценой прилипает к верху окна, а прокрутка
+превращается в число от 0 до 1. Это число ведёт камеру и на 0.92 запускает
+глитч. Дальше идут обычные секции лендинга.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Сфера собирается кодом: кирпичи раскладываются по кольцам, количество в кольце
+считается от длины окружности, каждый второй ряд сдвинут на полкирпича. Окна
+это просто непоставленные кирпичи.
+
+След на снегу рисуется на обычном двумерном холсте, который материал земли
+читает как карту рельефа.
+
+## Документы
+
+- `docs/how-igloo-inc-works.md` — разбор оригинала igloo.inc для зрителей
+- `docs/superpowers/specs/` — дизайн-документ с обоснованием решений
+- `docs/superpowers/plans/` — план работ
+
+Спека полезнее, чем кажется: в ней записаны тупиковые подходы, которые мы
+пробовали и отбросили, с объяснением почему. Это экономит время при доработке.
