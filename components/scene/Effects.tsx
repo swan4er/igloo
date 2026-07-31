@@ -10,7 +10,10 @@ import {
   Noise,
   Vignette,
 } from '@react-three/postprocessing'
-import type { ChromaticAberrationEffect } from 'postprocessing'
+import type {
+  ChromaticAberrationEffect,
+  DepthOfFieldEffect,
+} from 'postprocessing'
 import { Vector2, Vector3 } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
@@ -31,6 +34,7 @@ export function Effects() {
   const quality = useSceneStore((state) => state.quality)
   const reducedMotion = useReducedMotion()
   const aberrationRef = useRef<ChromaticAberrationEffect>(null)
+  const dofRef = useRef<DepthOfFieldEffect>(null)
 
   const offset = useMemo(
     () => new Vector2(CONFIG.effects.aberration[0], CONFIG.effects.aberration[1]),
@@ -43,7 +47,26 @@ export function Effects() {
     []
   )
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
+    /*
+     * Фокус ведём вручную, а не через привязку к объекту.
+     *
+     * Привязка ставит плоскость фокуса ровно на сферу, а размытие
+     * симметрично: снег перед сферой размывается ровно так же, как
+     * горы за ней. Поэтому плоскость отодвигается за сферу, и вся
+     * зона от камеры до неё остаётся резкой.
+     *
+     * Оба значения считаются от текущего расстояния до сферы: камера
+     * отъезжает втрое, и фиксированные метры промахнулись бы.
+     */
+    const dof = dofRef.current
+    if (dof) {
+      const distance = state.camera.position.distanceTo(focusTarget)
+      // Значения живут в материале круга нерезкости и задаются в метрах
+      dof.cocMaterial.focusDistance = distance * CONFIG.effects.dofFocusFactor
+      dof.cocMaterial.focusRange = distance * CONFIG.effects.dofRangeFactor
+    }
+
     const effect = aberrationRef.current
     if (!effect) return
 
@@ -113,8 +136,7 @@ export function Effects() {
           расстояние промахнулось бы */}
       {CONFIG.effects.dofEnabled ? (
         <DepthOfField
-          target={focusTarget}
-          worldFocusRange={CONFIG.effects.dofRange}
+          ref={dofRef}
           bokehScale={CONFIG.effects.dofBokehScale}
         />
       ) : (
