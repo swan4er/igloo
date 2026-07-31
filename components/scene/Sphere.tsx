@@ -12,6 +12,7 @@ import { useMaterialTextures } from '@/lib/use-material-textures'
 export function Sphere() {
   const groupRef = useRef<Group>(null)
   const quality = useSceneStore((state) => state.quality)
+  const setCoreMesh = useSceneStore((state) => state.setCoreMesh)
   const textures = useMaterialTextures(
     CONFIG.textures.block,
     CONFIG.textures.blockRepeat
@@ -40,12 +41,20 @@ export function Sphere() {
       position={[0, CONFIG.sphere.hoverHeight, 0]}
       rotation={[0, 0, CONFIG.sphere.tilt]}
     >
-      {/* Источник света внутри — именно он подсвечивает щели и окна */}
+      {/* Источник света внутри — именно он подсвечивает щели и отверстия */}
       <pointLight
         color={CONFIG.coreLight.color}
         intensity={CONFIG.coreLight.intensity}
         distance={CONFIG.coreLight.distance}
       />
+
+      {/* Светящееся ядро. Само по себе оно почти не видно за блоками,
+          но именно от него постобработка рисует лучи, пробивающиеся
+          наружу через отверстия */}
+      <mesh ref={setCoreMesh}>
+        <sphereGeometry args={[CONFIG.coreLight.coreRadius, 24, 24]} />
+        <meshBasicMaterial color={CONFIG.coreLight.color} toneMapped={false} />
+      </mesh>
 
       <group ref={groupRef}>
         {blocks.map((block) => (

@@ -35,7 +35,7 @@ export function Scene({ children }: { children?: ReactNode }) {
       <Suspense fallback={<Loader />}>
         {/* Панорама снежного поля задаёт весь свет и отражения.
             Файл локальный: его кладёт `npm run assets` */}
-        <Environment files={CONFIG.textures.hdri} environmentIntensity={0.55} />
+        <Environment files={CONFIG.textures.hdri} environmentIntensity={0.85} />
         <ambientLight intensity={0.25} />
         {/* Солнце стоит низко и отбрасывает тени — без теней
             следы на снегу почти не читаются */}

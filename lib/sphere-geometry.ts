@@ -1,7 +1,7 @@
-import { Quaternion, Vector3 } from 'three'
+import { Matrix4, Quaternion, Vector3 } from 'three'
 import { CONFIG } from './config'
 
-export type WindowPreset = 'axes6' | 'equator4' | 'icosa12'
+export type WindowPreset = 'axes6' | 'equator4' | 'icosa12' | 'perforated'
 
 export type Block = {
   /** Центр блока в локальных координатах сферы */
@@ -57,15 +57,49 @@ export function windowDirections(
     ]
   }
   // Двенадцать вершин икосаэдра
-  const raw: [number, number, number][] = []
+  const icosahedron: [number, number, number][] = []
   for (const s1 of [1, -1]) {
     for (const s2 of [1, -1]) {
-      raw.push([0, s1 * 1, s2 * PHI])
-      raw.push([s1 * 1, s2 * PHI, 0])
-      raw.push([s1 * PHI, 0, s2 * 1])
+      icosahedron.push([0, s1 * 1, s2 * PHI])
+      icosahedron.push([s1 * 1, s2 * PHI, 0])
+      icosahedron.push([s1 * PHI, 0, s2 * 1])
     }
   }
-  return raw.map(normalize)
+
+  if (preset === 'icosa12') return icosahedron.map(normalize)
+
+  /*
+   * Перфорация: тридцать вершин икосододекаэдра.
+   *
+   * Смешивать вершины разных многогранников нельзя — расстояния между
+   * отверстиями получатся разными, и перфорация будет выглядеть
+   * неряшливо. У икосододекаэдра все тридцать вершин равноправны,
+   * поэтому отверстия ложатся по сфере с одинаковым шагом, как дырки
+   * в перфорированном шаре. И по-прежнему никакой случайности.
+   */
+  const PHI2 = PHI * PHI
+  const icosidodecahedron: [number, number, number][] = [
+    [PHI, 0, 0],
+    [-PHI, 0, 0],
+    [0, PHI, 0],
+    [0, -PHI, 0],
+    [0, 0, PHI],
+    [0, 0, -PHI],
+  ]
+  for (const sa of [1, -1]) {
+    for (const sb of [1, -1]) {
+      for (const sc of [1, -1]) {
+        const a = (sa * 1) / 2
+        const b = (sb * PHI) / 2
+        const c = (sc * PHI2) / 2
+        icosidodecahedron.push([a, b, c])
+        icosidodecahedron.push([b, c, a])
+        icosidodecahedron.push([c, a, b])
+      }
+    }
+  }
+
+  return icosidodecahedron.map(normalize)
 }
 
 /**
@@ -87,7 +121,11 @@ export function isInWindow(
   return false
 }
 
-const FORWARD = new Vector3(0, 0, 1)
+// Переиспользуемые векторы: пересоздавать их в цикле незачем
+const normalAxis = new Vector3()
+const tangentAxis = new Vector3()
+const bitangentAxis = new Vector3()
+const basis = new Matrix4()
 
 /**
  * Раскладывает блоки по сфере кольцами.
@@ -109,7 +147,6 @@ export function buildSphereBlocks(
   // Высота кольца по меридиану — одинакова для всех колец
   const ringHeight = (Math.PI * radius) / rings
   const quaternion = new Quaternion()
-  const direction = new Vector3()
 
   for (let ring = 0; ring < rings; ring++) {
     // Полярный угол берётся в середине кольца
@@ -130,8 +167,23 @@ export function buildSphereBlocks(
 
       if (isInWindow(dir, preset, windowAngle)) continue
 
-      direction.set(dir[0], dir[1], dir[2])
-      quaternion.setFromUnitVectors(FORWARD, direction)
+      /*
+       * Поворот блока задаётся полным набором из трёх осей, а не просто
+       * направлением «наружу». Если задать только направление, поворот
+       * блока вокруг собственной нормали останется произвольным, и блоки
+       * встанут вкривь — как это и было в первой версии.
+       *
+       * Оси: X идёт вдоль кольца (ширина блока), Y вдоль меридиана
+       * (высота блока), Z наружу от центра сферы (толщина блока).
+       * Порядок совпадает с полем size, поэтому блок ложится в кладку
+       * ровно.
+       */
+      normalAxis.set(dir[0], dir[1], dir[2])
+      tangentAxis.set(-Math.sin(phi), 0, Math.cos(phi))
+      bitangentAxis.crossVectors(normalAxis, tangentAxis).normalize()
+
+      basis.makeBasis(tangentAxis, bitangentAxis, normalAxis)
+      quaternion.setFromRotationMatrix(basis)
 
       const width = (circumference / count) * (1 - gap)
       const height = ringHeight * (1 - gap)

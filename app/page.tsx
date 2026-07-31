@@ -4,6 +4,8 @@ import { useRef } from 'react'
 import { Scene } from '@/components/scene/Scene'
 import { CameraRig } from '@/components/scene/CameraRig'
 import { Sphere } from '@/components/scene/Sphere'
+import { Terrain } from '@/components/scene/Terrain'
+import { Effects } from '@/components/scene/Effects'
 import { Hud } from '@/components/hud/Hud'
 import { useScrollProgress } from '@/lib/scroll-progress'
 
@@ -17,7 +19,9 @@ export default function Home() {
         <div className="sticky top-0 h-screen w-full overflow-hidden">
           <Scene>
             <CameraRig />
+            <Terrain />
             <Sphere />
+            <Effects />
           </Scene>
           <Hud />
         </div>

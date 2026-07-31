@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { Quaternion, Vector3 } from 'three'
 import {
   buildSphereBlocks,
   isInWindow,
@@ -43,10 +44,36 @@ describe('windowDirections', () => {
     expect(windowDirections('axes6')).toHaveLength(6)
     expect(windowDirections('equator4')).toHaveLength(4)
     expect(windowDirections('icosa12')).toHaveLength(12)
+    // Тридцать равноправных вершин икосододекаэдра
+    expect(windowDirections('perforated')).toHaveLength(30)
+  })
+
+  it('перфорация распределена равномерно', () => {
+    // У каждого отверстия сосед должен находиться примерно на одном
+    // и том же расстоянии: если распределение перекошено, разброс
+    // ближайших соседей будет большим
+    const dirs = windowDirections('perforated')
+    const nearest = dirs.map((a) => {
+      let best = -1
+      for (const b of dirs) {
+        if (a === b) continue
+        const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+        if (dot > best) best = dot
+      }
+      return Math.acos(Math.min(1, best))
+    })
+    const min = Math.min(...nearest)
+    const max = Math.max(...nearest)
+    expect(max - min).toBeLessThan(0.15)
   })
 
   it('все направления единичной длины', () => {
-    for (const preset of ['axes6', 'equator4', 'icosa12'] as WindowPreset[]) {
+    for (const preset of [
+      'axes6',
+      'equator4',
+      'icosa12',
+      'perforated',
+    ] as WindowPreset[]) {
       for (const [x, y, z] of windowDirections(preset)) {
         expect(Math.hypot(x, y, z)).toBeCloseTo(1, 6)
       }
@@ -106,6 +133,30 @@ describe('buildSphereBlocks', () => {
   it('кватернионы нормированы', () => {
     for (const { quaternion } of buildSphereBlocks()) {
       expect(Math.hypot(...quaternion)).toBeCloseTo(1, 6)
+    }
+  })
+
+  it('блок повёрнут лицом от центра сферы', () => {
+    for (const { position, quaternion } of buildSphereBlocks()) {
+      // Локальная ось Z блока (его толщина) после поворота обязана
+      // совпасть с направлением из центра сферы наружу
+      const forward = new Vector3(0, 0, 1).applyQuaternion(
+        new Quaternion(...quaternion)
+      )
+      const outward = new Vector3(...position).normalize()
+      expect(forward.dot(outward)).toBeCloseTo(1, 5)
+    }
+  })
+
+  it('блоки не перекошены: ширина идёт строго вдоль кольца', () => {
+    // Локальная ось X блока (его ширина) обязана лежать в горизонтальной
+    // плоскости — как кирпич в кладке. Именно эта проверка ловит поворот
+    // блока вокруг собственной нормали, из-за которого блоки встают вкривь.
+    for (const { quaternion } of buildSphereBlocks()) {
+      const width = new Vector3(1, 0, 0).applyQuaternion(
+        new Quaternion(...quaternion)
+      )
+      expect(Math.abs(width.y)).toBeLessThan(1e-6)
     }
   })
 
