@@ -11,6 +11,7 @@ import { GroundFog } from '@/components/scene/GroundFog'
 import { Effects } from '@/components/scene/Effects'
 import { Hud } from '@/components/hud/Hud'
 import { useScrollProgress } from '@/lib/scroll-progress'
+import { CONFIG } from '@/lib/config'
 import { HowSphere } from '@/components/landing/HowSphere'
 import { HowSnow } from '@/components/landing/HowSnow'
 import { HowLight } from '@/components/landing/HowLight'
@@ -30,9 +31,9 @@ export default function Home() {
               <CameraRig />
               <Terrain />
               <Sphere />
-              <Snowfall />
-              <GroundFog />
-              <Effects />
+              {CONFIG.debug.snowfall && <Snowfall />}
+              {CONFIG.debug.groundFog && <GroundFog />}
+              {CONFIG.debug.postprocessing && <Effects />}
             </Scene>
           </SceneBoundary>
           <Hud />

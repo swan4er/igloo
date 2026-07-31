@@ -96,7 +96,16 @@ export function Terrain() {
   const hit = useMemo(() => ({ x: 0, y: 0, z: 0 }), [])
   const pointerVector = useMemo(() => new Vector2(), [])
 
+  const frameCounter = useRef(0)
+
   useFrame(() => {
+    if (!CONFIG.debug.snowTrail) return
+
+    // Карта следов обновляется не каждый кадр: отправка её в
+    // видеопамять стоит около миллисекунды, а разницы на глаз нет
+    frameCounter.current += 1
+    if (frameCounter.current % CONFIG.terrain.snowUpdateEvery !== 0) return
+
     snow.fade()
 
     /*

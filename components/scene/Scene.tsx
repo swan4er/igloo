@@ -25,7 +25,9 @@ function detectWebGL(): boolean {
 export function Scene({ children }: { children?: ReactNode }) {
   const quality = useSceneStore((state) => state.quality)
   const setQuality = useSceneStore((state) => state.setQuality)
-  const shadows = quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows
+  const shadows =
+    CONFIG.debug.shadows &&
+    (quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows)
   const [supported, setSupported] = useState<boolean | null>(null)
 
   useEffect(() => {

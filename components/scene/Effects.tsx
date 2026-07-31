@@ -32,6 +32,7 @@ import { TransitionEffect } from './TransitionEffect'
  */
 export function Effects() {
   const quality = useSceneStore((state) => state.quality)
+  const phase = useSceneStore((state) => state.phase)
   const reducedMotion = useReducedMotion()
   const aberrationRef = useRef<ChromaticAberrationEffect>(null)
   const dofRef = useRef<DepthOfFieldEffect>(null)
@@ -101,7 +102,9 @@ export function Effects() {
       luminanceThreshold={CONFIG.effects.bloomThreshold}
       luminanceSmoothing={CONFIG.effects.bloomSmoothing}
       mipmapBlur
-      resolutionScale={quality === 'high' ? 1 : 0.5}
+      resolutionScale={
+        quality === 'high' ? CONFIG.effects.bloomResolution : 0.35
+      }
     />
   )
 
@@ -116,21 +119,35 @@ export function Effects() {
     />
   )
 
+  /*
+   * Шейдер перехода подключается только на самом переходе.
+   *
+   * Он читает кадр по многу раз ради радиального размытия, и это
+   * стоит около трёх миллисекунд. Держать его включённым всю прокрутку,
+   * когда он ничего не делает, — чистая потеря кадров.
+   */
+  const transition =
+    !reducedMotion && CONFIG.debug.transition && phase !== 'scene' ? (
+      <TransitionEffect />
+    ) : (
+      <></>
+    )
+
   if (quality === 'low') {
     return (
-      <EffectComposer key="low">
-        {bloom}
-        {aberration}
+      <EffectComposer key={`low-${phase !== 'scene'}`}>
+        {CONFIG.debug.bloom ? bloom : <></>}
+        {CONFIG.debug.aberration ? aberration : <></>}
         <Noise opacity={CONFIG.effects.noiseOpacity} />
         <Vignette darkness={CONFIG.effects.vignetteDarkness} offset={0.25} />
-        {reducedMotion ? <></> : <TransitionEffect />}
+        {transition}
       </EffectComposer>
     )
   }
 
   return (
-    <EffectComposer key={`high-${CONFIG.effects.dofEnabled}`}>
-      {bloom}
+    <EffectComposer key={`high-${CONFIG.effects.dofEnabled}-${phase !== 'scene'}`}>
+      {CONFIG.debug.bloom ? bloom : <></>}
       {/* Глубина резкости — самый дорогой эффект, в лёгком режиме его нет.
           Фокус держится на сфере: камера отъезжает, и фиксированное
           расстояние промахнулось бы */}
@@ -142,11 +159,15 @@ export function Effects() {
       ) : (
         <></>
       )}
-      {aberration}
-      <Noise opacity={CONFIG.effects.noiseOpacity} />
+      {CONFIG.debug.aberration ? aberration : <></>}
+      {CONFIG.debug.grain ? (
+        <Noise opacity={CONFIG.effects.noiseOpacity} />
+      ) : (
+        <></>
+      )}
       <Vignette darkness={CONFIG.effects.vignetteDarkness} offset={0.25} />
       {/* Переход идёт последним: он ложится поверх готовой картинки */}
-      {reducedMotion ? <></> : <TransitionEffect />}
+      {transition}
     </EffectComposer>
   )
 }
