@@ -11,7 +11,7 @@ import {
   Vignette,
 } from '@react-three/postprocessing'
 import type { ChromaticAberrationEffect } from 'postprocessing'
-import { Vector2 } from 'three'
+import { Vector2, Vector3 } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { useReducedMotion } from '@/lib/use-reduced-motion'
@@ -34,6 +34,12 @@ export function Effects() {
 
   const offset = useMemo(
     () => new Vector2(CONFIG.effects.aberration[0], CONFIG.effects.aberration[1]),
+    []
+  )
+
+  /** Точка, на которой держится фокус: центр сферы */
+  const focusTarget = useMemo(
+    () => new Vector3(0, CONFIG.sphere.hoverHeight, 0),
     []
   )
 
@@ -100,14 +106,20 @@ export function Effects() {
   }
 
   return (
-    <EffectComposer key="high">
+    <EffectComposer key={`high-${CONFIG.effects.dofEnabled}`}>
       {bloom}
-      {/* Глубина резкости — самый дорогой эффект, в лёгком режиме его нет */}
-      <DepthOfField
-        focusDistance={CONFIG.effects.dofFocusDistance}
-        focalLength={CONFIG.effects.dofFocalLength}
-        bokehScale={CONFIG.effects.dofBokehScale}
-      />
+      {/* Глубина резкости — самый дорогой эффект, в лёгком режиме его нет.
+          Фокус держится на сфере: камера отъезжает, и фиксированное
+          расстояние промахнулось бы */}
+      {CONFIG.effects.dofEnabled ? (
+        <DepthOfField
+          target={focusTarget}
+          worldFocusRange={CONFIG.effects.dofRange}
+          bokehScale={CONFIG.effects.dofBokehScale}
+        />
+      ) : (
+        <></>
+      )}
       {aberration}
       <Noise opacity={CONFIG.effects.noiseOpacity} />
       <Vignette darkness={CONFIG.effects.vignetteDarkness} offset={0.25} />
