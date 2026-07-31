@@ -1,14 +1,16 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useMemo, useRef } from 'react'
+import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
+import { easing } from 'maath'
 import {
   Color,
   Vector2,
-  type AmbientLight,
+  Vector3,
   type Group,
-  type PointLight,
+  type Mesh,
+  type MeshPhysicalMaterial,
 } from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
@@ -17,8 +19,7 @@ import { useMaterialTextures } from '@/lib/use-material-textures'
 
 export function Sphere() {
   const groupRef = useRef<Group>(null)
-  const lightRef = useRef<PointLight>(null)
-  const ambientRef = useRef<AmbientLight>(null)
+  const blockRefs = useRef<(Mesh | null)[]>([])
   const quality = useSceneStore((state) => state.quality)
   const textures = useMaterialTextures(
     CONFIG.textures.block,
@@ -31,8 +32,8 @@ export function Sphere() {
 
   /*
    * Цвет ядра выводится за пределы обычного белого. Так и должно быть:
-   * значение яркости выше единицы попадает в порог свечения и в лучи,
-   * а обычный белый они почти не замечают.
+   * значение яркости выше единицы попадает в порог свечения,
+   * а обычный белый оно почти не замечает.
    */
   const coreColor = useMemo(
     () =>
@@ -50,25 +51,69 @@ export function Sphere() {
     [quality]
   )
 
-  /*
-   * Внутренний свет разводится с землёй по слоям.
-   *
-   * Свет переносится на отдельный слой, и туда же добавляются кирпичи.
-   * Земля на этом слое не значится, поэтому свет её просто не касается,
-   * сколько бы силы ему ни дали. Без этого приёма выбор был бы плохой:
-   * либо тусклая изнанка кладки, либо выбеленное пятно на снегу.
-   */
-  useEffect(() => {
-    lightRef.current?.layers.set(CONFIG.coreLight.layer)
-    ambientRef.current?.layers.set(CONFIG.coreLight.layer)
-    groupRef.current?.traverse((object) => {
-      object.layers.enable(CONFIG.coreLight.layer)
-    })
-  }, [blocks])
+  /** Точка под курсором в системе координат вращающейся кладки */
+  const hitLocal = useRef(new Vector3())
+  const hovering = useRef(false)
+
+  // Заранее посчитанные направления «наружу» и исходные позиции блоков
+  const basePositions = useMemo(
+    () => blocks.map((block) => new Vector3(...block.position)),
+    [blocks]
+  )
+  const directions = useMemo(
+    () => basePositions.map((position) => position.clone().normalize()),
+    [basePositions]
+  )
+
+  const onPointerMove = (event: ThreeEvent<PointerEvent>) => {
+    hovering.current = true
+    /*
+     * Точка попадания переводится в систему координат вращающейся
+     * группы. Без этого след от курсора уезжал бы вместе с вращением
+     * сферы, хотя мышь стоит на месте.
+     */
+    if (groupRef.current) {
+      hitLocal.current.copy(groupRef.current.worldToLocal(event.point.clone()))
+    }
+  }
+
+  const target = useMemo(() => new Vector3(), [])
 
   useFrame((_, delta) => {
     if (groupRef.current) {
       groupRef.current.rotation.y += CONFIG.sphere.spin * delta
+    }
+
+    const radiusSquared = CONFIG.hover.radius * CONFIG.hover.radius
+
+    for (let i = 0; i < blocks.length; i++) {
+      const mesh = blockRefs.current[i]
+      if (!mesh) continue
+
+      /*
+       * Влияние курсора затухает по расстоянию колоколом: у самой
+       * точки максимум, дальше быстро сходит на нет. Резкая граница
+       * выглядела бы как «ножницы» по кладке.
+       */
+      let influence = 0
+      if (hovering.current) {
+        const distanceSquared = basePositions[i].distanceToSquared(
+          hitLocal.current
+        )
+        influence = Math.exp(-distanceSquared / radiusSquared)
+      }
+
+      target
+        .copy(basePositions[i])
+        .addScaledVector(directions[i], CONFIG.hover.push * influence)
+
+      easing.damp3(mesh.position, target, CONFIG.hover.damping, delta)
+
+      const material = mesh.material as MeshPhysicalMaterial
+      const targetGlow =
+        CONFIG.material.emissiveBase + CONFIG.material.emissiveHover * influence
+      material.emissiveIntensity +=
+        (targetGlow - material.emissiveIntensity) * Math.min(1, delta * 8)
     }
   })
 
@@ -77,9 +122,8 @@ export function Sphere() {
       position={[0, CONFIG.sphere.hoverHeight, 0]}
       rotation={[0, 0, CONFIG.sphere.tilt]}
     >
-      {/* Источник света внутри — именно он подсвечивает щели и отверстия */}
+      {/* Источник света внутри — именно он подсвечивает щели и окна */}
       <pointLight
-        ref={lightRef}
         color={CONFIG.coreLight.color}
         intensity={CONFIG.coreLight.intensity}
         distance={CONFIG.coreLight.distance}
@@ -88,23 +132,43 @@ export function Sphere() {
       {/* Рассеянный свет достаёт до боковых граней кирпичей: точечный
           из центра идёт вдоль них и осветить их не может */}
       <ambientLight
-        ref={ambientRef}
         color={CONFIG.coreLight.color}
         intensity={CONFIG.coreLight.ambient}
       />
 
-      {/* Светящееся ядро. Само по себе оно почти не видно за блоками,
-          но именно от него постобработка рисует лучи, пробивающиеся
-          наружу через окна */}
-      <mesh>
-        <sphereGeometry args={[CONFIG.coreLight.coreRadius, 24, 24]} />
-        <meshBasicMaterial color={coreColor} toneMapped={false} />
+      {/* Светящееся ядро: даёт пересвеченное пятно в окнах */}
+      {CONFIG.coreLight.showCore && (
+        <mesh>
+          <sphereGeometry args={[CONFIG.coreLight.coreRadius, 24, 24]} />
+          <meshBasicMaterial color={coreColor} toneMapped={false} />
+        </mesh>
+      )}
+
+      {/*
+        Невидимая сфера-ловушка: курсор проверяется на пересечение только
+        с ней, а не с сотней кирпичей. Это и дешевле, и даёт гладкую
+        точку даже когда курсор попадает в щель между блоками.
+      */}
+      <mesh
+        visible={false}
+        onPointerMove={onPointerMove}
+        onPointerOut={() => {
+          hovering.current = false
+        }}
+      >
+        <sphereGeometry
+          args={[CONFIG.sphere.radius + CONFIG.sphere.thickness, 32, 32]}
+        />
+        <meshBasicMaterial />
       </mesh>
 
       <group ref={groupRef}>
-        {blocks.map((block) => (
+        {blocks.map((block, i) => (
           <RoundedBox
             key={`${block.ring}-${block.index}`}
+            ref={(mesh: Mesh | null) => {
+              blockRefs.current[i] = mesh
+            }}
             args={block.size}
             radius={CONFIG.sphere.bevel * block.size[2]}
             smoothness={3}
