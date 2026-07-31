@@ -88,7 +88,9 @@ export function GroundFog() {
     const position = geometry.attributes.position
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i)
-      const z = position.getY(i)
+      // Знак перевёрнут по той же причине, что и у земли: локальная
+      // ось Y повёрнутой плоскости смотрит против мировой глубины
+      const z = -position.getY(i)
       position.setZ(i, terrainHeight(x, z) + CONFIG.groundFog.height)
     }
     position.needsUpdate = true
