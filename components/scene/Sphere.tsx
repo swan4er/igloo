@@ -94,7 +94,8 @@ export function Sphere() {
        * над своим местом, но никогда не проваливается внутрь сферы.
        */
       const phase = (block.ring + block.index) * CONFIG.pulse.spread
-      const pulse = 0.5 + 0.5 * Math.sin(time * CONFIG.pulse.speed + phase)
+      const wave = 0.5 + 0.5 * Math.sin(time * CONFIG.pulse.speed + phase)
+      const pulse = wave * CONFIG.pulse.amount
 
       /*
        * Влияние курсора затухает по расстоянию колоколом: у самой
