@@ -39,10 +39,14 @@ Vitest.
 - Все компоненты сцены — клиентские (`'use client'`), R3F не работает на сервере.
 - Тесты пишутся только для чистых функций; окружение Vitest — `node`, без jsdom.
 - Язык комментариев и текстов интерфейса — русский, кроме названий пакетов и API.
-- **Секции лендинга (задача 13) проектируются через скилл `impeccable`.** Это
+- **Все ассеты только под лицензией CC0** (ambientCG, Poly Haven). Скачиваются
+  скриптом `npm run assets`, в репозиторий не попадают. Менять источники на
+  другие без такой же проверки лицензии нельзя.
+- Из PBR-наборов берётся вариант нормалей **`NormalGL`**, не `NormalDX`.
+- **Секции лендинга (задача 14) проектируются через скилл `impeccable`.** Это
   единственная часть проекта без трёхмерной картинки: там работает только
   типографика и ритм, а увидит её зритель последней. Готового кода компонентов
-  в задаче 13 намеренно нет — заданы содержание, ограничения и приёмка.
+  в задаче 14 намеренно нет — заданы содержание, ограничения и приёмка.
 
 ---
 
@@ -57,6 +61,9 @@ Vitest.
 | `lib/snow-canvas.ts` | 2D-канвас как карта примятого снега |
 | `lib/hash.ts` | Детерминированная замена `Math.random()` |
 | `lib/use-reduced-motion.ts` | Уважение к системной настройке «меньше движения» |
+| `lib/use-material-textures.ts` | Загрузка комплекта PBR-карт нужного разрешения |
+| `scripts/fetch-assets.mjs` | Скачивание и подготовка текстур и панорамы неба |
+| `public/textures/`, `public/hdri/` | Готовые ассеты (вне репозитория) |
 | `app/page.tsx` | Сборка страницы: sticky-секция + лендинг |
 | `app/layout.tsx` | Шрифт, метатеги |
 | `components/scene/Scene.tsx` | Canvas, свет, окружение, туман, Suspense |
@@ -232,6 +239,10 @@ git add -A
 git commit -m "Создать каркас Next.js с Vitest и детерминированным хешем"
 ```
 
+**Порядок задач важен:** задача 3 скачивает текстуры и панораму неба. Без неё
+задачи 7 и 9 не заработают — сцена упадёт на попытке загрузить несуществующие
+файлы. Выполнять по порядку.
+
 ---
 
 ## Задача 2: Конфигурация и хранилище состояния
@@ -366,6 +377,22 @@ export const CONFIG = {
     angle: 0.42,
   },
 
+  /** PBR-текстуры. Файлы кладёт скрипт `npm run assets` */
+  textures: {
+    /** Наст для блоков сферы (ambientCG Snow006, CC0) */
+    block: 'snow-block',
+    /** Рыхлый снег для земли (ambientCG Snow010A, CC0) */
+    ground: 'snow-ground',
+    /** Панорама неба (Poly Haven snow_field, CC0) */
+    hdri: '/hdri/snow-field.hdr',
+    /** Сколько раз текстура повторяется на одном блоке */
+    blockRepeat: 1.5,
+    /** Повторов текстуры земли на всю площадку */
+    groundRepeat: 28,
+    /** Сила рельефа от карты нормалей: [x, y] */
+    normalScale: [1.1, 1.1] as [number, number],
+  },
+
   /** Материал блоков */
   material: {
     color: '#c9d6e4',
@@ -476,12 +503,26 @@ export const CONFIG = {
     vignetteDarkness: 0.75,
   },
 
+  /** Направленный свет-«солнце»: низкое, чтобы следы отбрасывали тень */
+  sun: {
+    position: [-14, 9, -10] as [number, number, number],
+    intensity: 1.1,
+    color: '#e8f0ff',
+    /** Размер карты теней. Больше — чётче край тени, но дороже */
+    shadowMapSize: 2048,
+    /** Половина ширины области, которую покрывают тени, в метрах */
+    shadowArea: 22,
+  },
+
   /** Что отключается в облегчённом режиме */
   low: {
     rings: 8,
     terrainSegments: 128,
     snowfallCount: 1000,
     snowResolution: 256,
+    /** В облегчённом режиме берутся карты 1K вместо 2K */
+    textureSize: '1k',
+    shadows: false,
   },
 
   /** Общие параметры качества */
@@ -489,6 +530,9 @@ export const CONFIG = {
     terrainSegments: 256,
     dprHigh: [1, 2] as [number, number],
     dprLow: [1, 1] as [number, number],
+    /** Разрешение карт в обычном режиме */
+    textureSize: '2k',
+    shadows: true,
   },
 
   /** Стелющийся по земле туман */
@@ -575,7 +619,234 @@ git commit -m "Добавить конфигурацию сцены и хран�
 
 ---
 
-## Задача 3: Раскладка блоков сферы
+## Задача 3: Скачивание и подготовка ассетов
+
+**Файлы:**
+- Создать: `scripts/fetch-assets.mjs`, `public/CREDITS.md`
+- Изменить: `package.json` (скрипт `assets`), `.gitignore`
+
+**Интерфейсы:**
+- Производит: `public/textures/{snow-block,snow-ground}-{2k,1k}-{color,normal,roughness}.webp`
+  и `public/hdri/snow-field.hdr`; команда `npm run assets`
+
+Карта затенения (`AmbientOcclusion`) из наборов сознательно не берётся: затенение
+нам нужно только внутри следов от курсора, а его мы рисуем сами (задача 9).
+
+Все материалы — под лицензией **CC0**: использование в любых целях, включая
+коммерческие, без указания авторства и без каких-либо условий. Это проверено,
+менять источники на другие без такой же проверки нельзя.
+
+| Что | Источник | Идентификатор |
+|---|---|---|
+| Наст для блоков сферы | ambientCG | `Snow006` |
+| Рыхлый снег для земли | ambientCG | `Snow010A` |
+| Панорама неба | Poly Haven | `snow_field` |
+
+- [ ] **Шаг 1: Установить инструменты подготовки**
+
+```bash
+npm install -D sharp adm-zip
+```
+
+Обе библиотеки нужны только скрипту и в готовый сайт не попадают.
+
+- [ ] **Шаг 2: Написать скрипт**
+
+Создать `scripts/fetch-assets.mjs`:
+
+```js
+// Скачивает текстуры и панораму неба, распаковывает и готовит для веба.
+// Запуск: npm run assets
+import { mkdir, writeFile, readFile, access } from 'node:fs/promises'
+import { join } from 'node:path'
+import AdmZip from 'adm-zip'
+import sharp from 'sharp'
+
+const TEXTURES_DIR = 'public/textures'
+const HDRI_DIR = 'public/hdri'
+const CACHE_DIR = '.assets-cache'
+
+/** Наборы карт с ambientCG. Ключ — имя, под которым карты лягут в public */
+const MATERIALS = [
+  { name: 'snow-block', id: 'Snow006' },
+  { name: 'snow-ground', id: 'Snow010A' },
+]
+
+/**
+ * Какие карты забираем из архива и как называем.
+ * NormalGL, а не NormalDX: это разные соглашения о направлении оси Y,
+ * three.js работает с вариантом OpenGL. Перепутанный файл вывернет
+ * освещение наизнанку — рельеф станет вдавленным вместо выпуклого.
+ */
+const MAPS = [
+  { suffix: 'Color', out: 'color', quality: 82 },
+  { suffix: 'NormalGL', out: 'normal', quality: 95 },
+  { suffix: 'Roughness', out: 'roughness', quality: 82 },
+]
+
+const RESOLUTIONS = ['2K', '1K']
+
+const HDRI = {
+  name: 'snow-field',
+  url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/snow_field_2k.hdr',
+}
+
+async function exists(path) {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function download(url, destination) {
+  if (await exists(destination)) {
+    console.log(`  уже скачано: ${destination}`)
+    return
+  }
+  console.log(`  качаю ${url}`)
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Не удалось скачать ${url}: HTTP ${response.status}`)
+  }
+  await writeFile(destination, Buffer.from(await response.arrayBuffer()))
+}
+
+async function prepareMaterial(material) {
+  for (const resolution of RESOLUTIONS) {
+    const archiveName = `${material.id}_${resolution}-JPG.zip`
+    const archivePath = join(CACHE_DIR, archiveName)
+
+    console.log(`${material.name} ${resolution}:`)
+    await download(
+      `https://ambientcg.com/get?file=${archiveName}`,
+      archivePath
+    )
+
+    const zip = new AdmZip(await readFile(archivePath))
+    const entries = zip.getEntries()
+
+    for (const map of MAPS) {
+      const wanted = `${material.id}_${resolution}-JPG_${map.suffix}.jpg`
+      const entry = entries.find((e) => e.entryName === wanted)
+      if (!entry) {
+        throw new Error(`В архиве ${archiveName} нет файла ${wanted}`)
+      }
+
+      const target = join(
+        TEXTURES_DIR,
+        `${material.name}-${resolution.toLowerCase()}-${map.out}.webp`
+      )
+      await sharp(entry.getData())
+        .webp({ quality: map.quality })
+        .toFile(target)
+      console.log(`  готово: ${target}`)
+    }
+  }
+}
+
+async function main() {
+  await mkdir(TEXTURES_DIR, { recursive: true })
+  await mkdir(HDRI_DIR, { recursive: true })
+  await mkdir(CACHE_DIR, { recursive: true })
+
+  for (const material of MATERIALS) {
+    await prepareMaterial(material)
+  }
+
+  console.log('панорама неба:')
+  await download(HDRI.url, join(HDRI_DIR, `${HDRI.name}.hdr`))
+
+  console.log('\nГотово. Все ассеты под лицензией CC0, см. public/CREDITS.md')
+}
+
+main().catch((error) => {
+  console.error('\nОшибка подготовки ассетов:', error.message)
+  process.exit(1)
+})
+```
+
+- [ ] **Шаг 3: Добавить команду в package.json**
+
+В раздел `scripts` добавить:
+
+```json
+"assets": "node scripts/fetch-assets.mjs"
+```
+
+- [ ] **Шаг 4: Исключить скачанное из репозитория**
+
+Дописать в `.gitignore`:
+
+```
+public/textures/
+public/hdri/
+.assets-cache/
+```
+
+Сами файлы в репозиторий не кладём: они восстанавливаются одной командой, а
+репозиторий остаётся лёгким.
+
+- [ ] **Шаг 5: Написать CREDITS.md**
+
+Создать `public/CREDITS.md`:
+
+```markdown
+# Источники ассетов
+
+Все материалы распространяются под лицензией CC0 (общественное достояние):
+их можно использовать в любых целях, включая коммерческие, без указания
+авторства. Ссылки приведены из уважения к авторам, а не по требованию лицензии.
+
+## Текстуры
+
+- Наст для блоков сферы: [Snow006](https://ambientcg.com/view?id=Snow006), ambientCG
+- Снег для земли: [Snow010A](https://ambientcg.com/view?id=Snow010A), ambientCG
+
+## Панорама неба
+
+- [Snow Field](https://polyhaven.com/a/snow_field), Poly Haven
+
+Восстановить все файлы: `npm run assets`
+```
+
+- [ ] **Шаг 6: Запустить и проверить результат**
+
+Выполнить: `npm run assets`
+
+Ожидается: команда отрабатывает без ошибок; в `public/textures/` появляется
+12 файлов (два материала × два разрешения × три карты), в `public/hdri/` —
+один файл панорамы.
+
+Проверить фактический вес:
+
+```bash
+du -sh public/textures public/hdri
+```
+
+Ожидается: суммарно не больше 10 МБ. Если заметно больше — снизить качество
+сжатия для цветовых карт в `MAPS` (но не для нормалей).
+
+- [ ] **Шаг 7: Посмотреть карты глазами**
+
+Открыть `public/textures/snow-block-2k-color.webp` и
+`public/textures/snow-block-2k-normal.webp` в просмотрщике.
+
+Ожидается: первая — серовато-белая крапчатая поверхность плотного снега;
+вторая — сине-фиолетовая карта нормалей (именно такой цвет у неё в норме, это
+не ошибка: в цвете закодировано направление наклона поверхности).
+
+- [ ] **Шаг 8: Коммит**
+
+```bash
+git add -A
+git commit -m "Добавить скрипт скачивания и подготовки ассетов"
+```
+
+---
+
+## Задача 4: Раскладка блоков сферы
 
 **Файлы:**
 - Создать: `lib/sphere-geometry.ts`, `lib/sphere-geometry.test.ts`
@@ -940,7 +1211,7 @@ git commit -m "Добавить процедурную раскладку бло
 
 ---
 
-## Задача 4: Прогресс прокрутки
+## Задача 5: Прогресс прокрутки
 
 **Файлы:**
 - Создать: `lib/scroll-progress.ts`, `lib/scroll-progress.test.ts`
@@ -1093,7 +1364,7 @@ git commit -m "Добавить расчёт прогресса прокрутк
 
 ---
 
-## Задача 5: Каркас страницы и пустая сцена
+## Задача 6: Каркас страницы и пустая сцена
 
 **Файлы:**
 - Создать: `components/scene/Scene.tsx`, `components/scene/Loader.tsx`,
@@ -1178,6 +1449,7 @@ import { Loader } from './Loader'
 export function Scene({ children }: { children?: ReactNode }) {
   const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
+  const shadows = quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows
 
   return (
     <Canvas
@@ -1187,14 +1459,31 @@ export function Scene({ children }: { children?: ReactNode }) {
       dpr={quality === 'high' ? CONFIG.quality.dprHigh : CONFIG.quality.dprLow}
       camera={{ fov: CONFIG.camera.fov, position: CONFIG.camera.positions[0], near: 0.1, far: 600 }}
       gl={{ antialias: true }}
+      shadows={shadows ? 'soft' : false}
     >
       <color attach="background" args={[CONFIG.fog.color]} />
       <fogExp2 attach="fog" args={[CONFIG.fog.color, CONFIG.fog.density]} />
 
       <Suspense fallback={<Loader />}>
-        <Environment preset="dawn" environmentIntensity={0.55} />
+        {/* Панорама снежного поля задаёт весь свет и отражения.
+            Файл локальный: его кладёт `npm run assets` */}
+        <Environment files={CONFIG.textures.hdri} environmentIntensity={0.55} />
         <ambientLight intensity={0.25} />
-        <directionalLight position={[-14, 18, -10]} intensity={1.1} />
+        {/* Солнце стоит низко и отбрасывает тени — без теней
+            следы на снегу почти не читаются */}
+        <directionalLight
+          position={CONFIG.sun.position}
+          intensity={CONFIG.sun.intensity}
+          color={CONFIG.sun.color}
+          castShadow={shadows}
+          shadow-mapSize={[CONFIG.sun.shadowMapSize, CONFIG.sun.shadowMapSize]}
+          shadow-camera-left={-CONFIG.sun.shadowArea}
+          shadow-camera-right={CONFIG.sun.shadowArea}
+          shadow-camera-top={CONFIG.sun.shadowArea}
+          shadow-camera-bottom={-CONFIG.sun.shadowArea}
+          shadow-camera-far={80}
+          shadow-bias={-0.0008}
+        />
         {children}
       </Suspense>
     </Canvas>
@@ -1352,18 +1641,71 @@ git commit -m "Собрать каркас страницы со sticky-сцен
 
 ---
 
-## Задача 6: Сфера из ледяных блоков
+## Задача 7: Сфера из ледяных блоков
 
 **Файлы:**
-- Создать: `components/scene/Sphere.tsx`
+- Создать: `lib/use-material-textures.ts`, `components/scene/Sphere.tsx`
 - Изменить: `app/page.tsx`
 
 **Интерфейсы:**
-- Потребляет: `buildSphereBlocks`, `CONFIG`
-- Производит: `<Sphere />` — группа блоков со светом внутри, вращается вокруг
-  наклонённой оси
+- Потребляет: `buildSphereBlocks`, `CONFIG`, файлы из `npm run assets`
+- Производит:
+  - `useMaterialTextures(name: string, repeat: number)` — грузит комплект
+    PBR-карт нужного разрешения и настраивает повторение
+  - `<Sphere />` — группа блоков со светом внутри, вращается вокруг
+    наклонённой оси
 
-- [ ] **Шаг 1: Написать компонент сферы**
+- [ ] **Шаг 1: Написать хук загрузки текстур**
+
+Создать `lib/use-material-textures.ts`:
+
+```ts
+'use client'
+
+import { useMemo } from 'react'
+import { useTexture } from '@react-three/drei'
+import { NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
+import { CONFIG } from './config'
+import { useSceneStore } from './store'
+
+/**
+ * Загружает комплект PBR-карт: цвет, нормали, шероховатость.
+ * Разрешение выбирается по текущему режиму качества, поэтому на слабой
+ * машине и на телефоне грузятся карты 1K вместо 2K.
+ */
+export function useMaterialTextures(name: string, repeat: number) {
+  const quality = useSceneStore((state) => state.quality)
+  const size =
+    quality === 'high' ? CONFIG.quality.textureSize : CONFIG.low.textureSize
+  const base = `/textures/${name}-${size}`
+
+  const textures = useTexture({
+    map: `${base}-color.webp`,
+    normalMap: `${base}-normal.webp`,
+    roughnessMap: `${base}-roughness.webp`,
+  })
+
+  useMemo(() => {
+    // Карта цвета хранит именно цвет, остальные — числовые данные.
+    // Если перепутать цветовое пространство, картинка выцветет
+    // или, наоборот, станет пережжённой.
+    textures.map.colorSpace = SRGBColorSpace
+    textures.normalMap.colorSpace = NoColorSpace
+    textures.roughnessMap.colorSpace = NoColorSpace
+
+    for (const texture of Object.values(textures)) {
+      texture.wrapS = RepeatWrapping
+      texture.wrapT = RepeatWrapping
+      texture.repeat.set(repeat, repeat)
+      texture.needsUpdate = true
+    }
+  }, [textures, repeat])
+
+  return textures
+}
+```
+
+- [ ] **Шаг 2: Написать компонент сферы**
 
 Создать `components/scene/Sphere.tsx`:
 
@@ -1373,14 +1715,23 @@ git commit -m "Собрать каркас страницы со sticky-сцен
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
-import type { Group } from 'three'
+import { Vector2, type Group } from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
+import { useMaterialTextures } from '@/lib/use-material-textures'
 
 export function Sphere() {
   const groupRef = useRef<Group>(null)
   const quality = useSceneStore((state) => state.quality)
+  const textures = useMaterialTextures(
+    CONFIG.textures.block,
+    CONFIG.textures.blockRepeat
+  )
+  const normalScale = useMemo(
+    () => new Vector2(...CONFIG.textures.normalScale),
+    []
+  )
 
   const blocks = useMemo(
     () =>
@@ -1412,8 +1763,14 @@ export function Sphere() {
             smoothness={3}
             position={block.position}
             quaternion={block.quaternion}
+            castShadow
+            receiveShadow
           >
             <meshPhysicalMaterial
+              map={textures.map}
+              normalMap={textures.normalMap}
+              normalScale={normalScale}
+              roughnessMap={textures.roughnessMap}
               color={CONFIG.material.color}
               roughness={CONFIG.material.roughness}
               metalness={CONFIG.material.metalness}
@@ -1431,7 +1788,7 @@ export function Sphere() {
 }
 ```
 
-- [ ] **Шаг 2: Подключить сферу вместо заглушки**
+- [ ] **Шаг 3: Подключить сферу вместо заглушки**
 
 В `app/page.tsx` заменить блок `<mesh>...</mesh>` внутри `<Scene>` на:
 
@@ -1445,14 +1802,18 @@ export function Sphere() {
 import { Sphere } from '@/components/scene/Sphere'
 ```
 
-- [ ] **Шаг 3: Проверить глазами**
+- [ ] **Шаг 4: Проверить глазами**
 
 Выполнить: `npm run dev`, открыть страницу.
-Ожидается: сфера собрана из отдельных блоков со скруглёнными рёбрами, видны
-светящиеся щели между ними, шесть симметричных окон (сверху, снизу и по
-четырём сторонам), сфера медленно вращается. В консоли нет ошибок.
+Ожидается: сфера собрана из отдельных блоков со скруглёнными рёбрами, на
+поверхности видна крапчатая фактура наста, светятся щели между блоками, есть
+шесть симметричных окон (сверху, снизу и по четырём сторонам), сфера медленно
+вращается. В консоли нет ошибок.
 
-- [ ] **Шаг 4: Коммит**
+Если рельеф на блоках выглядит вдавленным вместо выпуклого — в проект попал
+файл нормалей варианта `NormalDX` вместо `NormalGL`.
+
+- [ ] **Шаг 5: Коммит**
 
 ```bash
 git add -A
@@ -1461,7 +1822,7 @@ git commit -m "Добавить сферу из ледяных блоков со
 
 ---
 
-## Задача 7: Реакция блоков на курсор
+## Задача 8: Реакция блоков на курсор
 
 **Файлы:**
 - Изменить: `components/scene/Sphere.tsx`
@@ -1482,15 +1843,24 @@ import { useMemo, useRef } from 'react'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import { easing } from 'maath'
-import { Vector3, type Group, type Mesh, type MeshPhysicalMaterial } from 'three'
+import { Vector2, Vector3, type Group, type Mesh, type MeshPhysicalMaterial } from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
+import { useMaterialTextures } from '@/lib/use-material-textures'
 
 export function Sphere() {
   const groupRef = useRef<Group>(null)
   const blockRefs = useRef<(Mesh | null)[]>([])
   const quality = useSceneStore((state) => state.quality)
+  const textures = useMaterialTextures(
+    CONFIG.textures.block,
+    CONFIG.textures.blockRepeat
+  )
+  const normalScale = useMemo(
+    () => new Vector2(...CONFIG.textures.normalScale),
+    []
+  )
 
   /** Точка под курсором в локальных координатах вращающейся группы */
   const hitLocal = useRef(new Vector3())
@@ -1591,8 +1961,14 @@ export function Sphere() {
             smoothness={3}
             position={block.position}
             quaternion={block.quaternion}
+            castShadow
+            receiveShadow
           >
             <meshPhysicalMaterial
+              map={textures.map}
+              normalMap={textures.normalMap}
+              normalScale={normalScale}
+              roughnessMap={textures.roughnessMap}
               color={CONFIG.material.color}
               roughness={CONFIG.material.roughness}
               metalness={CONFIG.material.metalness}
@@ -1626,7 +2002,7 @@ git commit -m "Добавить реакцию блоков сферы на ку
 
 ---
 
-## Задача 8: Земля и деформация снега
+## Задача 9: Земля и деформация снега
 
 **Файлы:**
 - Создать: `lib/snow-canvas.ts`, `lib/snow-canvas.test.ts`,
@@ -1718,9 +2094,13 @@ export function worldToCanvas(
  * материалом земли как карта рельефа. Белое — примято, чёрное — целина.
  */
 export class SnowCanvas {
-  readonly canvas: HTMLCanvasElement
+  /** Карта смещения: чёрное — целина, белое — примятый снег */
   readonly texture: CanvasTexture
+  /** Карта затенения: белое — свет, чёрное — тень внутри следа */
+  readonly aoTexture: CanvasTexture
+
   private readonly context: CanvasRenderingContext2D
+  private readonly aoContext: CanvasRenderingContext2D
   private readonly resolution: number
   private readonly areaSize: number
 
@@ -1728,20 +2108,32 @@ export class SnowCanvas {
     this.resolution = resolution
     this.areaSize = areaSize
 
-    this.canvas = document.createElement('canvas')
-    this.canvas.width = resolution
-    this.canvas.height = resolution
+    // Карта смещения начинается с чёрного: нетронутый снег
+    const displacement = this.createCanvas('#000000')
+    this.context = displacement.context
+    this.texture = new CanvasTexture(displacement.canvas)
 
-    const context = this.canvas.getContext('2d')
-    if (!context) throw new Error('Двумерный контекст недоступен')
-    this.context = context
-    this.context.fillStyle = '#000000'
-    this.context.fillRect(0, 0, resolution, resolution)
+    // Карта затенения начинается с белого: нигде ничего не затенено
+    const occlusion = this.createCanvas('#ffffff')
+    this.aoContext = occlusion.context
+    this.aoTexture = new CanvasTexture(occlusion.canvas)
 
-    this.texture = new CanvasTexture(this.canvas)
-    // Карта рельефа — не цветовые данные, поэтому цветовое
-    // пространство должно быть отключено
+    // Обе карты хранят числа, а не цвет
     this.texture.colorSpace = NoColorSpace
+    this.aoTexture.colorSpace = NoColorSpace
+  }
+
+  private createCanvas(fill: string) {
+    const canvas = document.createElement('canvas')
+    canvas.width = this.resolution
+    canvas.height = this.resolution
+
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Двумерный контекст недоступен')
+    context.fillStyle = fill
+    context.fillRect(0, 0, this.resolution, this.resolution)
+
+    return { canvas, context }
   }
 
   /** Оставить мягкий отпечаток в точке мира */
@@ -1750,7 +2142,24 @@ export class SnowCanvas {
     if (!point) return
 
     const radius = (radiusWorld / this.areaSize) * this.resolution
-    const gradient = this.context.createRadialGradient(
+
+    // В карту смещения добавляем светлое пятно — вершины просядут вниз
+    this.paint(this.context, point, radius, '255,255,255', 0.55)
+    // В карту затенения — тёмное: в углублении меньше света
+    this.paint(this.aoContext, point, radius, '0,0,0', 0.5)
+
+    this.texture.needsUpdate = true
+    this.aoTexture.needsUpdate = true
+  }
+
+  private paint(
+    context: CanvasRenderingContext2D,
+    point: { x: number; y: number },
+    radius: number,
+    rgb: string,
+    alpha: number
+  ): void {
+    const gradient = context.createRadialGradient(
       point.x,
       point.y,
       0,
@@ -1758,27 +2167,35 @@ export class SnowCanvas {
       point.y,
       radius
     )
-    gradient.addColorStop(0, 'rgba(255,255,255,0.55)')
-    gradient.addColorStop(1, 'rgba(255,255,255,0)')
+    gradient.addColorStop(0, `rgba(${rgb},${alpha})`)
+    gradient.addColorStop(1, `rgba(${rgb},0)`)
 
-    this.context.globalCompositeOperation = 'lighter'
-    this.context.fillStyle = gradient
-    this.context.beginPath()
-    this.context.arc(point.x, point.y, radius, 0, Math.PI * 2)
-    this.context.fill()
-    this.texture.needsUpdate = true
+    context.globalCompositeOperation = 'source-over'
+    context.fillStyle = gradient
+    context.beginPath()
+    context.arc(point.x, point.y, radius, 0, Math.PI * 2)
+    context.fill()
   }
 
-  /** Слегка затемнить всё полотно — следы затягиваются со временем */
+  /** Следы затягиваются: одна карта темнеет, вторая светлеет */
   fade(): void {
+    const amount = CONFIG.terrain.snowFade
+
     this.context.globalCompositeOperation = 'source-over'
-    this.context.fillStyle = `rgba(0,0,0,${CONFIG.terrain.snowFade})`
+    this.context.fillStyle = `rgba(0,0,0,${amount})`
     this.context.fillRect(0, 0, this.resolution, this.resolution)
+
+    this.aoContext.globalCompositeOperation = 'source-over'
+    this.aoContext.fillStyle = `rgba(255,255,255,${amount})`
+    this.aoContext.fillRect(0, 0, this.resolution, this.resolution)
+
     this.texture.needsUpdate = true
+    this.aoTexture.needsUpdate = true
   }
 
   dispose(): void {
     this.texture.dispose()
+    this.aoTexture.dispose()
   }
 }
 ```
@@ -1802,6 +2219,7 @@ import { Plane, Raycaster, Vector2, Vector3, type PlaneGeometry } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { SnowCanvas } from '@/lib/snow-canvas'
+import { useMaterialTextures } from '@/lib/use-material-textures'
 
 /** Детерминированный генератор для шума: не Math.random */
 function seededRandom(seed: number): () => number {
@@ -1827,12 +2245,29 @@ export function Terrain() {
     [resolution]
   )
 
+  const textures = useMaterialTextures(
+    CONFIG.textures.ground,
+    CONFIG.textures.groundRepeat
+  )
+  const normalScale = useMemo(
+    () => new Vector2(...CONFIG.textures.normalScale),
+    []
+  )
+
   useEffect(() => () => snow.dispose(), [snow])
 
   // Пологие холмы. Считаются один раз при монтировании.
   useEffect(() => {
     const geometry = geometryRef.current
     if (!geometry) return
+
+    // aoMap читает второй набор координат текстуры, которого у обычной
+    // плоскости нет. Копируем в него основной — иначе затенение следов
+    // просто не появится, и молча, без ошибки
+    if (!geometry.attributes.uv1) {
+      geometry.setAttribute('uv1', geometry.attributes.uv)
+    }
+
     const noise2D = createNoise2D(seededRandom(1337))
     const position = geometry.attributes.position
     for (let i = 0; i < position.count; i++) {
@@ -1865,24 +2300,28 @@ export function Terrain() {
   return (
     <>
       {/* Деформируемая площадка */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry
           ref={geometryRef}
           args={[CONFIG.terrain.areaSize, CONFIG.terrain.areaSize, segments, segments]}
         />
         <meshStandardMaterial
+          map={textures.map}
+          normalMap={textures.normalMap}
+          normalScale={normalScale}
+          roughnessMap={textures.roughnessMap}
           color={CONFIG.terrain.color}
-          roughness={0.95}
           metalness={0}
-          // Карта рельефа физически опускает вершины: масштаб отрицательный,
-          // потому что белое пятно должно означать вмятину, а не бугор
+          // Карта следов физически опускает вершины: масштаб отрицательный,
+          // потому что светлое пятно должно означать вмятину, а не бугор
           displacementMap={snow.texture}
           displacementScale={-CONFIG.terrain.snowDepth}
-          // Та же карта как карта неровностей. Без неё вмятина есть
-          // геометрически, но освещение её не показывает: three.js
-          // не умеет пересчитывать нормали по смещённым вершинам
-          bumpMap={snow.texture}
-          bumpScale={2}
+          // Затенение внутри следа. Вместе с тенью от солнца именно оно
+          // делает борозду видимой: подмешать след в normalMap нельзя —
+          // в шейдере three.js normalMap и bumpMap взаимоисключающие,
+          // а normalMap уже занят фактурой снега
+          aoMap={snow.aoTexture}
+          aoMapIntensity={1}
         />
       </mesh>
 
@@ -1913,9 +2352,13 @@ import { Terrain } from '@/components/scene/Terrain'
 - [ ] **Шаг 7: Проверить глазами**
 
 Выполнить: `npm run dev`.
-Ожидается: под сферой заснеженная равнина с пологими холмами; при движении
-курсора по снегу за ним тянется борозда с видимой тенью, которая за несколько
-секунд затягивается. В консоли нет ошибок.
+Ожидается: под сферой заснеженная равнина с пологими холмами и различимой
+фактурой снега; при движении курсора за ним тянется борозда, которая
+затемняется внутри и отбрасывает тень, а за несколько секунд затягивается.
+Сфера отбрасывает тень на снег. В консоли нет ошибок.
+
+Если борозда видна только силуэтом, без затенения — почти наверняка не создан
+второй набор координат текстуры (`uv1`), и `aoMap` молча не применяется.
 
 - [ ] **Шаг 8: Коммит**
 
@@ -1926,7 +2369,7 @@ git commit -m "Добавить землю с деформацией снега 
 
 ---
 
-## Задача 9: Падающий снег и стелющийся туман
+## Задача 10: Падающий снег и стелющийся туман
 
 **Файлы:**
 - Создать: `components/scene/Snowfall.tsx`, `components/scene/GroundFog.tsx`
@@ -2139,7 +2582,7 @@ git commit -m "Добавить падающий снег и стелющийс�
 
 ---
 
-## Задача 10: Камера по прогрессу прокрутки
+## Задача 11: Камера по прогрессу прокрутки
 
 **Файлы:**
 - Создать: `components/scene/CameraRig.tsx`
@@ -2239,7 +2682,7 @@ git commit -m "Привязать движение камеры к прогре�
 
 ---
 
-## Задача 11: Постобработка и глитч-переход
+## Задача 12: Постобработка и глитч-переход
 
 **Файлы:**
 - Создать: `components/scene/Effects.tsx`
@@ -2362,7 +2805,7 @@ git commit -m "Добавить постобработку и глитч-пер�
 
 ---
 
-## Задача 12: Устойчивость: качество, отказы, доступность
+## Задача 13: Устойчивость: качество, отказы, доступность
 
 **Файлы:**
 - Создать: `components/scene/NoWebGL.tsx`, `components/scene/SceneBoundary.tsx`,
@@ -2494,6 +2937,7 @@ export function Scene({ children }: { children?: ReactNode }) {
   const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
   const setQuality = useSceneStore((state) => state.setQuality)
+  const shadows = quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows
   const [supported, setSupported] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -2515,6 +2959,7 @@ export function Scene({ children }: { children?: ReactNode }) {
       dpr={quality === 'high' ? CONFIG.quality.dprHigh : CONFIG.quality.dprLow}
       camera={{ fov: CONFIG.camera.fov, position: CONFIG.camera.positions[0], near: 0.1, far: 600 }}
       gl={{ antialias: true }}
+      shadows={shadows ? 'soft' : false}
     >
       {/* Следит за частотой кадров и сам понижает качество на слабой машине */}
       <PerformanceMonitor
@@ -2526,9 +2971,25 @@ export function Scene({ children }: { children?: ReactNode }) {
       <fogExp2 attach="fog" args={[CONFIG.fog.color, CONFIG.fog.density]} />
 
       <Suspense fallback={<Loader />}>
-        <Environment preset="dawn" environmentIntensity={0.55} />
+        {/* Панорама снежного поля задаёт весь свет и отражения.
+            Файл локальный: его кладёт `npm run assets` */}
+        <Environment files={CONFIG.textures.hdri} environmentIntensity={0.55} />
         <ambientLight intensity={0.25} />
-        <directionalLight position={[-14, 18, -10]} intensity={1.1} />
+        {/* Солнце стоит низко и отбрасывает тени — без теней
+            следы на снегу почти не читаются */}
+        <directionalLight
+          position={CONFIG.sun.position}
+          intensity={CONFIG.sun.intensity}
+          color={CONFIG.sun.color}
+          castShadow={shadows}
+          shadow-mapSize={[CONFIG.sun.shadowMapSize, CONFIG.sun.shadowMapSize]}
+          shadow-camera-left={-CONFIG.sun.shadowArea}
+          shadow-camera-right={CONFIG.sun.shadowArea}
+          shadow-camera-top={CONFIG.sun.shadowArea}
+          shadow-camera-bottom={-CONFIG.sun.shadowArea}
+          shadow-camera-far={80}
+          shadow-bias={-0.0008}
+        />
         {children}
       </Suspense>
     </Canvas>
@@ -2618,7 +3079,8 @@ import { SceneBoundary } from '@/components/scene/SceneBoundary'
 
 Выполнить: `npm run build` — сборка должна пройти без ошибок.
 Затем `npm run dev` и проверить:
-- кнопка «Качество» переключает режим, картинка заметно упрощается;
+- кнопка «Качество» переключает режим: пропадает размытие дальнего плана,
+  выключаются тени, подгружаются карты 1K вместо 2K;
 - в системных настройках включить «уменьшить движение» — глитч не срабатывает,
   камера не дрожит.
 
@@ -2631,7 +3093,7 @@ git commit -m "Добавить автокачество, запасной ва�
 
 ---
 
-## Задача 13: Лендинг после глитча
+## Задача 14: Лендинг после глитча
 
 **Файлы:**
 - Создать: `PRODUCT.md`, `components/landing/HowSphere.tsx`,
@@ -2809,7 +3271,7 @@ git commit -m "Добавить секции лендинга с объясне�
 
 ---
 
-## Задача 14: Итоговая проверка и бонусный документ
+## Задача 15: Итоговая проверка и бонусный документ
 
 **Файлы:**
 - Создать: `docs/how-igloo-inc-works.md`, `README.md`
@@ -2931,11 +3393,12 @@ git commit -m "Добавить README и разбор оригинала igloo.
 
 | После задачи | Что появляется в кадре |
 |---|---|
-| 5 | Пустая ледяная сцена, надписи по углам, прокрутка гасит текст |
-| 6 | Сфера собирается из блоков, видны окна и свет изнутри |
-| 7 | Блоки разбегаются от курсора |
-| 8 | Курсор чертит борозду в снегу |
-| 9 | Падающий снег и ползущий по земле туман |
-| 10 | Камера отъезжает при прокрутке |
-| 11 | Свечение, размытие, глитч-переход |
-| 13 | Полный путь: сцена → глитч → объяснение того, как это сделано |
+| 3 | Одна команда — и все текстуры с панорамой неба на месте |
+| 6 | Пустая ледяная сцена, надписи по углам, прокрутка гасит текст |
+| 7 | Сфера собирается из блоков, видны окна, свет изнутри и фактура наста |
+| 8 | Блоки разбегаются от курсора |
+| 9 | Курсор чертит борозду в снегу, она отбрасывает тень |
+| 10 | Падающий снег и ползущий по земле туман |
+| 11 | Камера отъезжает при прокрутке |
+| 12 | Свечение, размытие, глитч-переход |
+| 14 | Полный путь: сцена → глитч → объяснение того, как это сделано |
