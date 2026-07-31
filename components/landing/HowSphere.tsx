@@ -71,7 +71,11 @@ export function HowSphere() {
   }, [rings, bond])
 
   return (
-    <section className="mx-auto max-w-6xl px-6 py-24 sm:py-32">
+    /*
+     * Верхний отступ меньше нижнего: секция выезжает снизу поверх сцены,
+     * и лишний воздух сверху только оттягивает появление текста.
+     */
+    <section className="mx-auto max-w-6xl px-6 pb-24 pt-14 sm:pb-32 sm:pt-16">
       <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
         01 / кладка
       </p>

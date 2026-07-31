@@ -25,7 +25,7 @@ export default function Home() {
 
   return (
     <main>
-      <section ref={sectionRef} className="relative h-[400vh]">
+      <section ref={sectionRef} className="relative z-0 h-[400vh]">
         <div className="sticky top-0 h-screen w-full overflow-hidden">
           <SceneBoundary>
             <Scene>
@@ -41,7 +41,19 @@ export default function Home() {
         </div>
       </section>
 
-      <div className="relative bg-surface">
+      {/*
+        Лендинг наезжает на хвост сцены.
+
+        Прилипший холст держится до конца своей секции, и последний
+        отрезок прокрутки зритель смотрит на кадр, уже залитый цветом.
+        Отрицательный отступ подтягивает страницу вверх, и она выезжает
+        снизу поверх этого хвоста. Слой выше сцены обязателен: без него
+        холст рисуется поверх текста.
+      */}
+      <div
+        className="relative z-10 bg-surface"
+        style={{ marginTop: `-${CONFIG.landing.overlap * 100}vh` }}
+      >
         <HowSphere />
         <HowSnow />
         <HowLight />
