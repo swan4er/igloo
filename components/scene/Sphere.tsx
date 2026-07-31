@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
-import { Color, Vector2, type Group, type PointLight } from 'three'
+import {
+  Color,
+  Vector2,
+  type AmbientLight,
+  type Group,
+  type PointLight,
+} from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
@@ -12,6 +18,7 @@ import { useMaterialTextures } from '@/lib/use-material-textures'
 export function Sphere() {
   const groupRef = useRef<Group>(null)
   const lightRef = useRef<PointLight>(null)
+  const ambientRef = useRef<AmbientLight>(null)
   const quality = useSceneStore((state) => state.quality)
   const textures = useMaterialTextures(
     CONFIG.textures.block,
@@ -53,6 +60,7 @@ export function Sphere() {
    */
   useEffect(() => {
     lightRef.current?.layers.set(CONFIG.coreLight.layer)
+    ambientRef.current?.layers.set(CONFIG.coreLight.layer)
     groupRef.current?.traverse((object) => {
       object.layers.enable(CONFIG.coreLight.layer)
     })
@@ -75,6 +83,14 @@ export function Sphere() {
         color={CONFIG.coreLight.color}
         intensity={CONFIG.coreLight.intensity}
         distance={CONFIG.coreLight.distance}
+      />
+
+      {/* Рассеянный свет достаёт до боковых граней кирпичей: точечный
+          из центра идёт вдоль них и осветить их не может */}
+      <ambientLight
+        ref={ambientRef}
+        color={CONFIG.coreLight.color}
+        intensity={CONFIG.coreLight.ambient}
       />
 
       {/* Светящееся ядро. Само по себе оно почти не видно за блоками,
