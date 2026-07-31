@@ -1,20 +1,25 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { CONFIG } from './config'
 import { phaseFromProgress, useSceneStore } from './store'
 
 describe('phaseFromProgress', () => {
-  it('до порога глитча — фаза сцены', () => {
+  // Пороги берутся из настроек: их подбирают на глаз, и прибивать
+  // их числами в тесте значит ломать его при каждой правке кадра
+  const { glitchStart, landingStart } = CONFIG.phases
+
+  it('до порога перехода — фаза сцены', () => {
     expect(phaseFromProgress(0)).toBe('scene')
-    expect(phaseFromProgress(0.5)).toBe('scene')
-    expect(phaseFromProgress(0.91)).toBe('scene')
+    expect(phaseFromProgress(glitchStart / 2)).toBe('scene')
+    expect(phaseFromProgress(glitchStart - 0.001)).toBe('scene')
   })
 
-  it('на пороге глитча и выше — фаза глитча', () => {
-    expect(phaseFromProgress(0.92)).toBe('glitch')
-    expect(phaseFromProgress(0.99)).toBe('glitch')
+  it('на пороге перехода и выше — фаза перехода', () => {
+    expect(phaseFromProgress(glitchStart)).toBe('glitch')
+    expect(phaseFromProgress(landingStart - 0.001)).toBe('glitch')
   })
 
   it('на самом конце — фаза лендинга', () => {
-    expect(phaseFromProgress(0.995)).toBe('landing')
+    expect(phaseFromProgress(landingStart)).toBe('landing')
     expect(phaseFromProgress(1)).toBe('landing')
   })
 
@@ -35,8 +40,9 @@ describe('useSceneStore', () => {
   })
 
   it('setProgress сохраняет прогресс и пересчитывает фазу', () => {
-    useSceneStore.getState().setProgress(0.95)
-    expect(useSceneStore.getState().progress).toBe(0.95)
+    const inTransition = CONFIG.phases.glitchStart + 0.01
+    useSceneStore.getState().setProgress(inTransition)
+    expect(useSceneStore.getState().progress).toBe(inTransition)
     expect(useSceneStore.getState().phase).toBe('glitch')
   })
 
