@@ -1,57 +1,70 @@
 'use client'
 
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import {
   Bloom,
   ChromaticAberration,
   DepthOfField,
   EffectComposer,
-  Glitch,
   Noise,
   Vignette,
 } from '@react-three/postprocessing'
-import { GlitchMode } from 'postprocessing'
-import { useMemo } from 'react'
+import type { ChromaticAberrationEffect } from 'postprocessing'
 import { Vector2 } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { useReducedMotion } from '@/lib/use-reduced-motion'
+import { TransitionEffect } from './TransitionEffect'
 
 /**
- * EffectComposer плохо переносит условных детей: он собирает цепочку
- * эффектов один раз и не ожидает получить на месте эффекта false или
- * пустой фрагмент. Поэтому вместо условия внутри composer'а мы
- * собираем два разных composer'а и переключаем их целиком через key —
- * так цепочка эффектов всегда пересобирается честно.
+ * Постобработка сцены.
+ *
+ * Отдельная история — переход. Готовый эффект «глитча» здесь не
+ * подходит: он рвёт кадр на прямоугольные блоки, и это читается как
+ * потеря телевизионного сигнала. В оригинале переход другой: цветные
+ * каналы разъезжаются к краям кадра, картинка смазывается к периферии,
+ * а снизу поднимается сплошная заливка. Разъезд каналов делается здесь,
+ * размытие и заливка живут в HUD.
  */
 export function Effects() {
-  const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
   const reducedMotion = useReducedMotion()
-  const glitching = phase === 'glitch' && !reducedMotion
+  const aberrationRef = useRef<ChromaticAberrationEffect>(null)
 
-  // Эффекты принимают пары чисел только как Vector2, обычный массив
-  // им не подходит
-  const vectors = useMemo(
-    () => ({
-      aberration: new Vector2(0.0015, 0.0012),
-      glitchDelay: new Vector2(0, 0),
-      glitchDuration: new Vector2(0.15, 0.35),
-      glitchStrength: new Vector2(0.35, 0.8),
-      glitchAberration: new Vector2(0.004, 0.012),
-    }),
+  const offset = useMemo(
+    () => new Vector2(CONFIG.effects.aberration[0], CONFIG.effects.aberration[1]),
     []
   )
 
-  const glitch = (
-    <Glitch
-      active={glitching}
-      mode={glitching ? GlitchMode.CONSTANT_WILD : GlitchMode.DISABLED}
-      delay={vectors.glitchDelay}
-      duration={vectors.glitchDuration}
-      strength={vectors.glitchStrength}
-      chromaticAberrationOffset={vectors.glitchAberration}
-    />
-  )
+  useFrame((_, delta) => {
+    const effect = aberrationRef.current
+    if (!effect) return
+
+    const progress = useSceneStore.getState().progress
+    const { glitchStart, landingStart } = CONFIG.phases
+
+    /*
+     * Ближе к концу прокрутки аберрация нарастает. Умножитель растёт
+     * по кубу: почти весь путь эффекта не видно, а на последних
+     * процентах он врывается разом.
+     */
+    const t = Math.min(
+      1,
+      Math.max(0, (progress - glitchStart) / (landingStart - glitchStart))
+    )
+    const boost = reducedMotion ? 0 : t * t * t * CONFIG.effects.aberrationBoost
+
+    // Плавно подтягиваем, чтобы на быстрой прокрутке не дёргалось
+    const target = 1 + boost
+    const current = effect.offset.x / CONFIG.effects.aberration[0]
+    const next = current + (target - current) * Math.min(1, delta * 12)
+
+    effect.offset.set(
+      CONFIG.effects.aberration[0] * next,
+      CONFIG.effects.aberration[1] * next
+    )
+  })
 
   const bloom = (
     <Bloom
@@ -63,14 +76,25 @@ export function Effects() {
     />
   )
 
+  const aberration = (
+    <ChromaticAberration
+      ref={aberrationRef}
+      offset={offset}
+      // Аберрация усиливается к краям кадра, а центр остаётся чистым:
+      // именно так ведёт себя настоящий объектив
+      radialModulation
+      modulationOffset={CONFIG.effects.aberrationRadial}
+    />
+  )
+
   if (quality === 'low') {
     return (
       <EffectComposer key="low">
         {bloom}
-        <ChromaticAberration offset={vectors.aberration} />
+        {aberration}
         <Noise opacity={CONFIG.effects.noiseOpacity} />
         <Vignette darkness={CONFIG.effects.vignetteDarkness} offset={0.25} />
-        {glitch}
+        {reducedMotion ? <></> : <TransitionEffect />}
       </EffectComposer>
     )
   }
@@ -84,10 +108,11 @@ export function Effects() {
         focalLength={CONFIG.effects.dofFocalLength}
         bokehScale={CONFIG.effects.dofBokehScale}
       />
-      <ChromaticAberration offset={vectors.aberration} />
+      {aberration}
       <Noise opacity={CONFIG.effects.noiseOpacity} />
       <Vignette darkness={CONFIG.effects.vignetteDarkness} offset={0.25} />
-      {glitch}
+      {/* Переход идёт последним: он ложится поверх готовой картинки */}
+      {reducedMotion ? <></> : <TransitionEffect />}
     </EffectComposer>
   )
 }

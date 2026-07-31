@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { createNoise2D } from 'simplex-noise'
-import { Plane, Raycaster, Vector2, Vector3, type PlaneGeometry } from 'three'
+import {
+  ClampToEdgeWrapping,
+  Plane,
+  Raycaster,
+  Vector2,
+  Vector3,
+  type PlaneGeometry,
+} from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { SnowCanvas } from '@/lib/snow-canvas'
@@ -35,6 +42,24 @@ export function Terrain() {
     [resolution]
   )
 
+  /*
+   * Карта следов покрывает не всю землю, а только площадку в центре.
+   * Плоскость одна и большая, поэтому карту нужно сжать к середине:
+   * повтор задаёт масштаб, сдвиг ставит её по центру, а режим
+   * «не повторять» не даёт следам размножиться по всей равнине.
+   */
+  useEffect(() => {
+    const scale = CONFIG.terrain.planeSize / CONFIG.terrain.areaSize
+    const offset = (1 - 1 / scale) / 2
+    for (const texture of [snow.texture, snow.aoTexture]) {
+      texture.wrapS = ClampToEdgeWrapping
+      texture.wrapT = ClampToEdgeWrapping
+      texture.repeat.set(scale, scale)
+      texture.offset.set(-offset * scale, -offset * scale)
+      texture.needsUpdate = true
+    }
+  }, [snow])
+
   const textures = useMaterialTextures(
     CONFIG.textures.ground,
     CONFIG.textures.groundRepeat
@@ -61,40 +86,34 @@ export function Terrain() {
     const noise2D = createNoise2D(seededRandom(1337))
     const position = geometry.attributes.position
 
+    const halfSize = CONFIG.terrain.planeSize / 2
+
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i)
       const y = position.getY(i)
 
-      // Слои шума друг поверх друга: крупные волны местности,
-      // холмы, гребни наста, мелкая рябь
+      /*
+       * Одно непрерывное поле: слои шума считаются одинаково везде.
+       * Крупные волны задают форму местности, мелкие дают рябь наста.
+       */
       let height = 0
       for (const layer of CONFIG.relief.layers) {
         height += noise2D(x * layer.scale, y * layer.scale) * layer.height
       }
 
-      const distance = Math.hypot(x, y)
+      /*
+       * Единственное, что меняется по площади, — амплитуда. В середине
+       * снег почти ровный, чтобы сфера стояла не на склоне, а к краю
+       * холмы плавно вырастают. Кривая гладкая, без порогов: любое
+       * «если дальше такого-то расстояния» оставляет на земле шов.
+       */
+      const distance = Math.min(1, Math.hypot(x, y) / halfSize)
+      const eased = distance * distance * (3 - 2 * distance)
+      const amplitude =
+        CONFIG.relief.centerFlatness +
+        eased * eased * CONFIG.relief.edgeGain
 
-      // Вокруг сферы местность выполаживается: объект должен стоять
-      // на ровной площадке, а не на случайном склоне
-      const flatten = Math.min(
-        1,
-        Math.max(0, distance / CONFIG.relief.flatRadius)
-      )
-      height *= flatten * flatten
-
-      // Дальше от центра поднимаются гряды. Чем дальше, тем выше —
-      // так у горизонта вырастают горы, как в оригинале
-      if (distance > CONFIG.relief.mountainStart) {
-        const t = Math.min(
-          1,
-          (distance - CONFIG.relief.mountainStart) /
-            (CONFIG.terrain.areaSize / 2 - CONFIG.relief.mountainStart)
-        )
-        const ridge = Math.abs(noise2D(x * 0.018, y * 0.018))
-        height += ridge * CONFIG.relief.mountainHeight * t * t
-      }
-
-      position.setZ(i, height)
+      position.setZ(i, height * amplitude)
     }
 
     position.needsUpdate = true
@@ -118,13 +137,13 @@ export function Terrain() {
 
   return (
     <>
-      {/* Деформируемая площадка */}
+      {/* Вся земля — одна плоскость: стыку неоткуда взяться */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry
           ref={geometryRef}
           args={[
-            CONFIG.terrain.areaSize,
-            CONFIG.terrain.areaSize,
+            CONFIG.terrain.planeSize,
+            CONFIG.terrain.planeSize,
             segments,
             segments,
           ]}
@@ -149,22 +168,6 @@ export function Terrain() {
         />
       </mesh>
 
-      {/* Дальняя равнина — прячет край площадки в тумане.
-          Материал тот же, что у основной земли: иначе на стыке
-          видна полоса другого оттенка, и вся иллюзия рассыпается */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.5, 0]}>
-        <planeGeometry
-          args={[CONFIG.terrain.farSize, CONFIG.terrain.farSize, 1, 1]}
-        />
-        <meshStandardMaterial
-          map={textures.map}
-          normalMap={textures.normalMap}
-          normalScale={normalScale}
-          roughnessMap={textures.roughnessMap}
-          color={CONFIG.terrain.color}
-          metalness={0}
-        />
-      </mesh>
     </>
   )
 }

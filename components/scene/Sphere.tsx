@@ -4,14 +4,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import { easing } from 'maath'
-import {
-  Color,
-  Vector2,
-  Vector3,
-  type Group,
-  type Mesh,
-  type MeshPhysicalMaterial,
-} from 'three'
+import { Color, Vector2, Vector3, type Group, type Mesh } from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
@@ -79,16 +72,29 @@ export function Sphere() {
 
   const target = useMemo(() => new Vector3(), [])
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     if (groupRef.current) {
       groupRef.current.rotation.y += CONFIG.sphere.spin * delta
     }
 
     const radiusSquared = CONFIG.hover.radius * CONFIG.hover.radius
+    const time = state.clock.elapsedTime
 
     for (let i = 0; i < blocks.length; i++) {
       const mesh = blockRefs.current[i]
       if (!mesh) continue
+
+      const block = blocks[i]
+
+      /*
+       * Дыхание в покое. Фаза волны берётся из номеров кольца и кирпича,
+       * поэтому соседи качаются вразнобой и кладка выглядит живой,
+       * а не пульсирует целиком как один объект. Значение приведено
+       * к диапазону от нуля до единицы: кирпич только поднимается
+       * над своим местом, но никогда не проваливается внутрь сферы.
+       */
+      const phase = (block.ring + block.index) * CONFIG.pulse.spread
+      const pulse = 0.5 + 0.5 * Math.sin(time * CONFIG.pulse.speed + phase)
 
       /*
        * Влияние курсора затухает по расстоянию колоколом: у самой
@@ -103,17 +109,12 @@ export function Sphere() {
         influence = Math.exp(-distanceSquared / radiusSquared)
       }
 
-      target
-        .copy(basePositions[i])
-        .addScaledVector(directions[i], CONFIG.hover.push * influence)
+      // Под курсором кирпич уходит вдвое дальше, чем в спокойной волне
+      const lift = CONFIG.hover.push * (pulse + influence)
+
+      target.copy(basePositions[i]).addScaledVector(directions[i], lift)
 
       easing.damp3(mesh.position, target, CONFIG.hover.damping, delta)
-
-      const material = mesh.material as MeshPhysicalMaterial
-      const targetGlow =
-        CONFIG.material.emissiveBase + CONFIG.material.emissiveHover * influence
-      material.emissiveIntensity +=
-        (targetGlow - material.emissiveIntensity) * Math.min(1, delta * 8)
     }
   })
 

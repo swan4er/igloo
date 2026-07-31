@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { Environment, PerformanceMonitor } from '@react-three/drei'
+import { Environment } from '@react-three/drei'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { Loader } from './Loader'
@@ -23,7 +23,6 @@ function detectWebGL(): boolean {
 }
 
 export function Scene({ children }: { children?: ReactNode }) {
-  const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
   const setQuality = useSceneStore((state) => state.setQuality)
   const shadows = quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows
@@ -46,9 +45,14 @@ export function Scene({ children }: { children?: ReactNode }) {
 
   return (
     <Canvas
-      // На фазе лендинга сцена полностью замораживается: в режиме 'never'
-      // кадры не рендерятся вообще, поэтому лендинг ничего не тормозит.
-      frameloop={phase === 'landing' ? 'never' : 'always'}
+      /*
+       * Режим отрисовки не переключается на ходу. Раньше на фазе
+       * лендинга он менялся на «never», чтобы сцена не тратила ресурсы,
+       * но смена этого свойства заставляет холст перенастроиться, и он
+       * успевает отрисовать один кадр с исходным положением камеры.
+       * На экране это читалось как рывок в самом конце перехода.
+       */
+      frameloop="always"
       dpr={quality === 'high' ? CONFIG.quality.dprHigh : CONFIG.quality.dprLow}
       camera={{
         fov: CONFIG.camera.fov,
@@ -61,12 +65,6 @@ export function Scene({ children }: { children?: ReactNode }) {
       // в three.js и молча подменяется на этот же
       shadows={shadows ? 'percentage' : false}
     >
-      {/* Следит за частотой кадров и сам понижает качество на слабой машине */}
-      <PerformanceMonitor
-        onDecline={() => setQuality('low')}
-        onIncline={() => setQuality('high')}
-      />
-
       <color attach="background" args={[CONFIG.fog.color]} />
       <fogExp2 attach="fog" args={[CONFIG.fog.color, CONFIG.fog.density]} />
 

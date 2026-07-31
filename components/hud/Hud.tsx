@@ -5,13 +5,16 @@ import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 
 /**
- * Надписи по углам и слой затемнения.
- * Прозрачность слоя обновляется напрямую через ref, а не через состояние
- * React: прогресс меняется каждый кадр, и перерисовка дерева на каждое
- * значение уронила бы частоту кадров.
+ * Надписи по углам.
+ *
+ * Прозрачность обновляется напрямую через ref в кадре анимации. Через
+ * состояние React это делать нельзя: прогресс меняется каждый кадр, и
+ * перерисовка дерева на каждое значение уронила бы частоту кадров.
+ *
+ * Сам переход в лендинг живёт не здесь, а в шейдере (TransitionEffect):
+ * размытие и заливку поверх холста средствами CSS не сделать.
  */
 export function Hud() {
-  const overlayRef = useRef<HTMLDivElement>(null)
   const cornersRef = useRef<HTMLDivElement>(null)
   const quality = useSceneStore((state) => state.quality)
   const setQuality = useSceneStore((state) => state.setQuality)
@@ -19,12 +22,6 @@ export function Hud() {
   useEffect(() => {
     let frame = requestAnimationFrame(function tick() {
       const progress = useSceneStore.getState().progress
-      const { glitchStart, landingStart } = CONFIG.phases
-      const fade = Math.min(
-        1,
-        Math.max(0, (progress - glitchStart) / (landingStart - glitchStart))
-      )
-      if (overlayRef.current) overlayRef.current.style.opacity = String(fade)
       if (cornersRef.current) {
         cornersRef.current.style.opacity = String(
           Math.max(0, 1 - progress * 2.2)
@@ -67,7 +64,7 @@ export function Hud() {
       </div>
 
       {/* Ручной тумблер качества: на записи иногда нужно переключить
-          режим самому, не дожидаясь счётчика кадров */}
+          режим самому */}
       <button
         type="button"
         onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
@@ -76,11 +73,6 @@ export function Hud() {
         Качество: {quality === 'high' ? 'высокое' : 'низкое'}
       </button>
 
-      <div
-        ref={overlayRef}
-        className="pointer-events-none absolute inset-0 opacity-0"
-        style={{ backgroundColor: CONFIG.glitchColor }}
-      />
     </>
   )
 }
