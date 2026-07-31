@@ -1,59 +1,101 @@
 import { describe, it, expect } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
-import { buildSphereBlocks, holeIndices } from './sphere-geometry'
+import {
+  buildSphereBlocks,
+  holeIndices,
+  isWindowRing,
+} from './sphere-geometry'
+
+const WINDOWS = {
+  polarHoles: true,
+  sideHoles: 4,
+  holeRings: 2,
+  holeWidth: 2,
+}
 
 describe('holeIndices', () => {
-  it('без колонн отверстий нет вовсе', () => {
-    expect(holeIndices(0, 24, 0, 0).size).toBe(0)
+  it('макушка и дно снимаются целиком', () => {
+    expect(holeIndices(0, 12, 4, WINDOWS).size).toBe(4)
+    expect(holeIndices(11, 12, 4, WINDOWS).size).toBe(4)
   })
 
-  it('в узком кольце отверстий не делает', () => {
-    // У полюсов кирпичей мало: дырки съели бы там всю шапку
-    expect(holeIndices(0, 6, 6, 0).size).toBe(0)
-    expect(holeIndices(0, 11, 6, 0).size).toBe(0)
+  it('без полярных окон макушка остаётся закрытой', () => {
+    const closed = { ...WINDOWS, polarHoles: false }
+    expect(holeIndices(0, 12, 4, closed).size).toBe(0)
   })
 
-  it('ставит ровно столько отверстий, сколько задано колонн', () => {
-    for (const count of [12, 17, 19, 24, 31]) {
-      expect(holeIndices(3, count, 6, 0).size).toBe(6)
+  it('боковые окна стоят только на экваторе', () => {
+    // При двенадцати кольцах и высоте окна в два ряда это ряды 5 и 6
+    expect(holeIndices(5, 12, 24, WINDOWS).size).toBe(8)
+    expect(holeIndices(6, 12, 24, WINDOWS).size).toBe(8)
+    // Соседние ряды кладки остаются сплошными
+    expect(holeIndices(4, 12, 24, WINDOWS).size).toBe(0)
+    expect(holeIndices(7, 12, 24, WINDOWS).size).toBe(0)
+  })
+
+  it('каждое боковое окно шириной ровно в заданное число кирпичей', () => {
+    // Обход строго по кругу: одно из окон обязательно заворачивается
+    // через ноль, и обычная сортировка разорвала бы его пополам
+    const count = 24
+    const holes = holeIndices(5, 12, count, WINDOWS)
+    const starts = [...holes].filter(
+      (index) => !holes.has((index - 1 + count) % count)
+    )
+
+    expect(starts).toHaveLength(WINDOWS.sideHoles)
+    for (const start of starts) {
+      for (let offset = 0; offset < WINDOWS.holeWidth; offset++) {
+        expect(holes.has((start + offset) % count)).toBe(true)
+      }
+      // и ни одним кирпичом шире
+      expect(holes.has((start + WINDOWS.holeWidth) % count)).toBe(false)
     }
   })
 
-  it('отверстия стоят на одних и тех же меридианах во всех кольцах', () => {
-    // Это и есть проверка симметрии. Раньше отверстий в кольце было
-    // «сколько влезет», их количество плавало от кольца к кольцу,
-    // и сфера выглядела обстрелянной дробью.
-    const columns = 6
-    for (let ring = 2; ring < 10; ring++) {
-      const count = 14 + ring
-      const brickShift = (ring % 2) * 0.5
-      const longitudes = [...holeIndices(ring, count, columns, 0)]
-        .map((index) => ((index + brickShift) / count) % 1)
-        .sort((a, b) => a - b)
-
-      longitudes.forEach((longitude, k) => {
-        // Каждая дырка обязана попасть на свой меридиан с точностью
-        // до половины кирпича
-        expect(Math.abs(longitude - k / columns)).toBeLessThan(
-          0.5 / count + 1e-9
-        )
-      })
-    }
+  it('окна разнесены по окружности поровну', () => {
+    const count = 24
+    const holes = holeIndices(5, 12, count, WINDOWS)
+    const starts = [...holes]
+      .filter((index) => !holes.has((index - 1 + count) % count))
+      .sort((a, b) => a - b)
+    const gaps = starts.map(
+      (start, i) => (starts[(i + 1) % starts.length] - start + count) % count
+    )
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1)
   })
 
-  it('промежутки между отверстиями одинаковые, включая стык кольца', () => {
-    for (const count of [17, 19, 21, 23, 24, 29]) {
-      const holes = [...holeIndices(3, count, 6, 0)].sort((a, b) => a - b)
-      const gaps = holes.map(
-        (hole, i) => (holes[(i + 1) % holes.length] - hole + count) % count
-      )
-      expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1)
-      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(2)
+  it('в узком кольце окна не прорезаются', () => {
+    // Иначе от кладки в этом ряду ничего не останется
+    expect(holeIndices(5, 12, 8, WINDOWS).size).toBe(0)
+  })
+
+  it('окно не разъезжается лесенкой между рядами', () => {
+    // Кирпичи в рядах окна обязаны стоять строго друг под другом.
+    // Именно перевязка со сдвигом на полкирпича превращала окно 2×2
+    // в лесенку, поэтому в рядах с окнами она отключена.
+    const blocks = buildSphereBlocks()
+    const windowRings = [...new Set(blocks.map((b) => b.ring))].filter((ring) =>
+      isWindowRing(ring, 12, WINDOWS.holeRings)
+    )
+    expect(windowRings.length).toBe(WINDOWS.holeRings)
+
+    const longitudes = windowRings.map((ring) => {
+      const first = blocks
+        .filter((b) => b.ring === ring)
+        .sort((a, b) => a.index - b.index)[0]
+      return Math.atan2(first.position[2], first.position[0])
+    })
+
+    // Все ряды окна начинаются на одной долготе
+    for (const longitude of longitudes) {
+      expect(longitude).toBeCloseTo(longitudes[0], 6)
     }
   })
 
   it('детерминирован', () => {
-    expect([...holeIndices(3, 24, 6, 0)]).toEqual([...holeIndices(3, 24, 6, 0)])
+    expect([...holeIndices(5, 12, 24, WINDOWS)]).toEqual([
+      ...holeIndices(5, 12, 24, WINDOWS),
+    ])
   })
 })
 
@@ -99,7 +141,7 @@ describe('buildSphereBlocks', () => {
 
   it('блоки не пересекаются: соседи по кольцу разнесены на зазор', () => {
     const gap = 0.2
-    const blocks = buildSphereBlocks({ gap, holeColumns: 0 })
+    const blocks = buildSphereBlocks({ gap, polarHoles: false, sideHoles: 0 })
     const byRing = new Map<number, typeof blocks>()
     for (const block of blocks) {
       const list = byRing.get(block.ring) ?? []
@@ -123,17 +165,25 @@ describe('buildSphereBlocks', () => {
   })
 
   it('количество блоков растёт при увеличении числа колец', () => {
-    const few = buildSphereBlocks({ rings: 6, holeColumns: 0 })
-    const many = buildSphereBlocks({ rings: 14, holeColumns: 0 })
+    const few = buildSphereBlocks({ rings: 6, polarHoles: false, sideHoles: 0 })
+    const many = buildSphereBlocks({ rings: 14, polarHoles: false, sideHoles: 0 })
     expect(many.length).toBeGreaterThan(few.length)
   })
 
-  it('чем больше колонн, тем меньше остаётся кирпичей', () => {
-    const counts = [4, 6, 9].map(
-      (holeColumns) => buildSphereBlocks({ holeColumns }).length
+  it('чем шире окна, тем меньше остаётся кирпичей', () => {
+    const counts = [1, 2, 3].map(
+      (holeWidth) => buildSphereBlocks({ holeWidth }).length
     )
     for (let i = 1; i < counts.length; i++) {
       expect(counts[i]).toBeLessThan(counts[i - 1])
     }
+  })
+
+  it('окна вырезают заметную, но небольшую часть кладки', () => {
+    const solid = buildSphereBlocks({ polarHoles: false, sideHoles: 0 }).length
+    const withWindows = buildSphereBlocks().length
+    const removed = (solid - withWindows) / solid
+    expect(removed).toBeGreaterThan(0.02)
+    expect(removed).toBeLessThan(0.2)
   })
 })

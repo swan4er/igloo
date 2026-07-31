@@ -17,10 +17,14 @@ export type SphereOptions = {
   rings: number
   gap: number
   thickness: number
-  /** Сколько колонн отверстий идёт по сфере. 0 — сплошная сфера */
-  holeColumns: number
-  /** Сдвиг колонн между рядами в долях шага: 0 — строго вертикально */
-  holeSkew: number
+  /** Открыты ли макушка и дно сферы */
+  polarHoles: boolean
+  /** Сколько окон идёт по бокам, поровну по окружности */
+  sideHoles: number
+  /** Высота бокового окна в кирпичах */
+  holeRings: number
+  /** Ширина бокового окна в кирпичах */
+  holeWidth: number
 }
 
 /**
@@ -29,42 +33,64 @@ export type SphereOptions = {
  * Отверстия не вырезаются геометрически: просто не ставится часть
  * кирпичей, поэтому края отверстий ровные по определению.
  *
- * Главное здесь — отверстия привязаны к долготе, а не к количеству
- * кирпичей. Колонн отверстий всегда одно и то же число, и они стоят на
- * одних и тех же меридианах во всех кольцах, поэтому складываются в
- * ровные вертикальные линии.
+ * Окон ровно шесть и стоят они там, где положено: одно на макушке,
+ * одно снизу и четыре по бокам через девяносто градусов. Каждое
+ * боковое окно — прямоугольник в два кирпича шириной и два ряда
+ * высотой.
  *
- * Так делать пришлось не сразу. Если раскладывать отверстия «через
- * каждые N кирпичей», их количество в кольце получается разным (в
- * широком кольце пять, в соседнем четыре — просто потому, что кирпичей
- * там меньше). Дырки перестают попадать друг под друга, и сфера
- * выглядит обстрелянной дробью, даже когда промежутки в каждом
- * отдельном кольце одинаковые.
- *
- * У полюсов, где кирпичей меньше чем вдвое больше числа колонн,
- * отверстий нет вовсе: иначе дырки съедят там почти всю шапку.
+ * Раскладывать отверстия по всей сфере — например «каждый N-й кирпич»
+ * или колоннами — пробовали, и оба раза получалось плохо. В кольцах
+ * разное количество кирпичей, поэтому отверстия либо не попадали друг
+ * под друга, либо слипались, и сфера выглядела обстрелянной дробью.
+ * Несколько заданных окон в заданных местах такой проблемы не имеют
+ * по построению.
  */
+/**
+ * Проходит ли через это кольцо ряд боковых окон.
+ *
+ * Нужно в двух местах: чтобы прорезать в кольце окна и чтобы отключить
+ * в нём кирпичную перевязку.
+ */
+export function isWindowRing(
+  ring: number,
+  rings: number,
+  holeRings: number
+): boolean {
+  const first = Math.floor((rings - holeRings) / 2)
+  return ring >= first && ring < first + holeRings
+}
+
 export function holeIndices(
   ring: number,
+  rings: number,
   count: number,
-  holeColumns: number,
-  holeSkew: number
+  options: Pick<
+    SphereOptions,
+    'polarHoles' | 'sideHoles' | 'holeRings' | 'holeWidth'
+  >
 ): Set<number> {
   const holes = new Set<number>()
-  if (holeColumns < 1 || count < holeColumns * 2) return holes
 
-  for (let column = 0; column < holeColumns; column++) {
-    // Доля окружности, на которой стоит эта колонна
-    const fraction = (column + ring * holeSkew) / holeColumns
-    /*
-     * Кладка в нечётных рядах сдвинута на полкирпича, поэтому долгота
-     * блока равна (index + сдвиг) / count. Чтобы попасть в колонну,
-     * этот сдвиг нужно вычесть — иначе отверстия в соседних рядах
-     * разъедутся ровно на полкирпича.
-     */
-    const brickShift = (ring % 2) * 0.5
-    const index = Math.round(fraction * count - brickShift)
-    holes.add(((index % count) + count) % count)
+  // Макушка и дно: верхнее и нижнее кольца снимаются целиком
+  if (options.polarHoles && (ring === 0 || ring === rings - 1)) {
+    for (let index = 0; index < count; index++) holes.add(index)
+    return holes
+  }
+
+  if (options.sideHoles < 1 || options.holeWidth < 1) return holes
+  if (!isWindowRing(ring, rings, options.holeRings)) return holes
+
+  // Окно должно остаться окном: если оно шире половины кольца,
+  // от кладки в этом ряду ничего не останется
+  if (count < options.sideHoles * options.holeWidth * 2) return holes
+
+  for (let window = 0; window < options.sideHoles; window++) {
+    const start = Math.round(
+      (window / options.sideHoles) * count - (options.holeWidth - 1) / 2
+    )
+    for (let offset = 0; offset < options.holeWidth; offset++) {
+      holes.add((((start + offset) % count) + count) % count)
+    }
   }
 
   return holes
@@ -89,8 +115,12 @@ export function buildSphereBlocks(
   const rings = options.rings ?? CONFIG.sphere.rings
   const gap = options.gap ?? CONFIG.sphere.gap
   const thickness = options.thickness ?? CONFIG.sphere.thickness
-  const holeColumns = options.holeColumns ?? CONFIG.holes.columns
-  const holeSkew = options.holeSkew ?? CONFIG.holes.skew
+  const holeOptions = {
+    polarHoles: options.polarHoles ?? CONFIG.holes.polar,
+    sideHoles: options.sideHoles ?? CONFIG.holes.sides,
+    holeRings: options.holeRings ?? CONFIG.holes.rings,
+    holeWidth: options.holeWidth ?? CONFIG.holes.width,
+  }
 
   const blocks: Block[] = []
   // Высота кольца по меридиану — одинакова для всех колец
@@ -103,9 +133,19 @@ export function buildSphereBlocks(
     const ringRadius = radius * Math.sin(theta)
     const circumference = 2 * Math.PI * ringRadius
     const count = Math.max(1, Math.round(circumference / ringHeight))
-    // Кирпичная перевязка: каждый второй ряд сдвинут на полшага
-    const phaseShift = ((ring % 2) * Math.PI) / count
-    const holes = holeIndices(ring, count, holeColumns, holeSkew)
+    /*
+     * Кирпичная перевязка: каждый второй ряд сдвинут на полкирпича,
+     * чтобы швы не выстраивались в вертикальные линии.
+     *
+     * В рядах с окнами перевязка отключается. Иначе верхняя пара
+     * кирпичей окна оказывается сдвинутой относительно нижней на
+     * полблока, и вместо ровного прямоугольника получается лесенка.
+     * Цена — в этих двух рядах швы совпадают, но на фоне окна
+     * это незаметно.
+     */
+    const windowRing = isWindowRing(ring, rings, holeOptions.holeRings)
+    const phaseShift = windowRing ? 0 : ((ring % 2) * Math.PI) / count
+    const holes = holeIndices(ring, rings, count, holeOptions)
 
     for (let index = 0; index < count; index++) {
       if (holes.has(index)) continue
