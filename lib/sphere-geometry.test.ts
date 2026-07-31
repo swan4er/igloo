@@ -171,8 +171,10 @@ describe('buildSphereBlocks', () => {
   })
 
   it('чем шире окна, тем меньше остаётся кирпичей', () => {
+    // Число окон задаём явно: в настройках оно может стоять на нуле,
+    // и тогда ширина окна ни на что не влияет
     const counts = [1, 2, 3].map(
-      (holeWidth) => buildSphereBlocks({ holeWidth }).length
+      (holeWidth) => buildSphereBlocks({ sideHoles: 4, holeWidth }).length
     )
     for (let i = 1; i < counts.length; i++) {
       expect(counts[i]).toBeLessThan(counts[i - 1])

@@ -32,7 +32,6 @@ import { TransitionEffect } from './TransitionEffect'
  */
 export function Effects() {
   const quality = useSceneStore((state) => state.quality)
-  const phase = useSceneStore((state) => state.phase)
   const reducedMotion = useReducedMotion()
   const aberrationRef = useRef<ChromaticAberrationEffect>(null)
   const dofRef = useRef<DepthOfFieldEffect>(null)
@@ -120,22 +119,25 @@ export function Effects() {
   )
 
   /*
-   * Шейдер перехода подключается только на самом переходе.
+   * Шейдер перехода висит в цепочке постоянно.
    *
-   * Он читает кадр по многу раз ради радиального размытия, и это
-   * стоит около трёх миллисекунд. Держать его включённым всю прокрутку,
-   * когда он ничего не делает, — чистая потеря кадров.
+   * Подключать его только на время перехода заманчиво: работает он лишь
+   * в конце прокрутки. Но менять состав цепочки на ходу нельзя —
+   * библиотека постобработки пересобирает её и падает на попытке
+   * сериализовать объекты сцены, а вместе с ней ложится и вся картинка.
+   *
+   * Отключать его через режим пропуска тоже не выйдет: обратно шейдер
+   * уже не собирается, и переход просто не наступает.
+   *
+   * Поэтому эффект остаётся на месте, а экономия достигается внутри
+   * шейдера: пока размытия нет, он пропускает весь тяжёлый цикл.
    */
   const transition =
-    !reducedMotion && CONFIG.debug.transition && phase !== 'scene' ? (
-      <TransitionEffect />
-    ) : (
-      <></>
-    )
+    reducedMotion || !CONFIG.debug.transition ? <></> : <TransitionEffect />
 
   if (quality === 'low') {
     return (
-      <EffectComposer key={`low-${phase !== 'scene'}`}>
+      <EffectComposer key="low">
         {CONFIG.debug.bloom ? bloom : <></>}
         {CONFIG.debug.aberration ? aberration : <></>}
         <Noise opacity={CONFIG.effects.noiseOpacity} />
@@ -146,7 +148,7 @@ export function Effects() {
   }
 
   return (
-    <EffectComposer key={`high-${CONFIG.effects.dofEnabled}-${phase !== 'scene'}`}>
+    <EffectComposer key={`high-${CONFIG.effects.dofEnabled}`}>
       {CONFIG.debug.bloom ? bloom : <></>}
       {/* Глубина резкости — самый дорогой эффект, в лёгком режиме его нет.
           Фокус держится на сфере: камера отъезжает, и фиксированное

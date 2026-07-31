@@ -21,26 +21,58 @@ function SnowTrail() {
     const context = canvas.getContext('2d')
     if (!context) return
 
+    /*
+     * Размеры холста запоминаются, а не спрашиваются каждый кадр.
+     *
+     * Запрос геометрии элемента заставляет браузер пересчитать всю
+     * вёрстку страницы прямо сейчас. Раз в кадр, на странице с
+     * прилипшей сценой, это стоило сотен миллисекунд в момент
+     * прокрутки к лендингу.
+     */
+    let width = 0
+    let height = 0
+
     const resize = () => {
       const rect = canvas.getBoundingClientRect()
       const ratio = Math.min(window.devicePixelRatio || 1, 2)
-      canvas.width = Math.floor(rect.width * ratio)
-      canvas.height = Math.floor(rect.height * ratio)
+      width = rect.width
+      height = rect.height
+      canvas.width = Math.floor(width * ratio)
+      canvas.height = Math.floor(height * ratio)
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
       context.fillStyle = '#0b0e12'
-      context.fillRect(0, 0, rect.width, rect.height)
+      context.fillRect(0, 0, width, height)
     }
 
     resize()
     window.addEventListener('resize', resize)
 
+    /*
+     * Пока секция за пределами экрана, полотно не рисуется вовсе.
+     *
+     * Иначе оно крутится с первой секунды загрузки и отбирает кадры у
+     * трёхмерной сцены, которая в этот момент занимает весь экран.
+     */
+    let visible = false
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting
+        if (visible) resize()
+      },
+      { rootMargin: '100px' }
+    )
+    observer.observe(canvas)
+
     let frame = requestAnimationFrame(function tick() {
-      const rect = canvas.getBoundingClientRect()
+      if (!visible) {
+        frame = requestAnimationFrame(tick)
+        return
+      }
 
       // Полотно медленно темнеет: так следы затягиваются сами собой
       context.globalCompositeOperation = 'source-over'
       context.fillStyle = 'rgba(11,14,18,0.035)'
-      context.fillRect(0, 0, rect.width, rect.height)
+      context.fillRect(0, 0, width, height)
 
       const point = pointer.current
       if (point) {
@@ -66,6 +98,7 @@ function SnowTrail() {
 
     return () => {
       cancelAnimationFrame(frame)
+      observer.disconnect()
       window.removeEventListener('resize', resize)
     }
   }, [])
