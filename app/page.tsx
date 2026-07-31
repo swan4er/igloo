@@ -5,6 +5,8 @@ import { Scene } from '@/components/scene/Scene'
 import { CameraRig } from '@/components/scene/CameraRig'
 import { Sphere } from '@/components/scene/Sphere'
 import { Terrain } from '@/components/scene/Terrain'
+import { Snowfall } from '@/components/scene/Snowfall'
+import { GroundFog } from '@/components/scene/GroundFog'
 import { Effects } from '@/components/scene/Effects'
 import { Hud } from '@/components/hud/Hud'
 import { useScrollProgress } from '@/lib/scroll-progress'
@@ -21,6 +23,8 @@ export default function Home() {
             <CameraRig />
             <Terrain />
             <Sphere />
+            <Snowfall />
+            <GroundFog />
             <Effects />
           </Scene>
           <Hud />
