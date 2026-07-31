@@ -1,8 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { CONFIG } from './config'
 
-export type WindowPreset = 'axes6' | 'equator4' | 'icosa12' | 'perforated'
-
 export type Block = {
   /** Центр блока в локальных координатах сферы */
   position: [number, number, number]
@@ -19,106 +17,28 @@ export type SphereOptions = {
   rings: number
   gap: number
   thickness: number
-  preset: WindowPreset
-  windowAngle: number
-}
-
-const PHI = (1 + Math.sqrt(5)) / 2
-
-function normalize(v: [number, number, number]): [number, number, number] {
-  const length = Math.hypot(v[0], v[1], v[2])
-  return [v[0] / length, v[1] / length, v[2] / length]
+  /** Вырезается каждый N-й кирпич. 0 — сплошная сфера без отверстий */
+  holeStep: number
+  /** Сдвиг узора между соседними рядами: 1 даёт диагональ */
+  holeSkew: number
 }
 
 /**
- * Направления, в которых прожигаются окна.
- * Взяты из правильных многогранников, поэтому симметрия
- * обеспечена самим построением — никакого шума и случайности.
+ * Есть ли на этом месте отверстие.
+ *
+ * Отверстия не вырезаются геометрически — вместо этого просто
+ * не ставится каждый N-й кирпич. Края получаются идеально ровными
+ * (это же целый блок), узор строго регулярный, и никакой случайности.
+ * Сдвиг по рядам не даёт дыркам выстроиться в вертикальные колонны.
  */
-export function windowDirections(
-  preset: WindowPreset
-): [number, number, number][] {
-  if (preset === 'equator4') {
-    return [
-      [1, 0, 0],
-      [-1, 0, 0],
-      [0, 0, 1],
-      [0, 0, -1],
-    ]
-  }
-  if (preset === 'axes6') {
-    return [
-      [1, 0, 0],
-      [-1, 0, 0],
-      [0, 1, 0],
-      [0, -1, 0],
-      [0, 0, 1],
-      [0, 0, -1],
-    ]
-  }
-  // Двенадцать вершин икосаэдра
-  const icosahedron: [number, number, number][] = []
-  for (const s1 of [1, -1]) {
-    for (const s2 of [1, -1]) {
-      icosahedron.push([0, s1 * 1, s2 * PHI])
-      icosahedron.push([s1 * 1, s2 * PHI, 0])
-      icosahedron.push([s1 * PHI, 0, s2 * 1])
-    }
-  }
-
-  if (preset === 'icosa12') return icosahedron.map(normalize)
-
-  /*
-   * Перфорация: тридцать вершин икосододекаэдра.
-   *
-   * Смешивать вершины разных многогранников нельзя — расстояния между
-   * отверстиями получатся разными, и перфорация будет выглядеть
-   * неряшливо. У икосододекаэдра все тридцать вершин равноправны,
-   * поэтому отверстия ложатся по сфере с одинаковым шагом, как дырки
-   * в перфорированном шаре. И по-прежнему никакой случайности.
-   */
-  const PHI2 = PHI * PHI
-  const icosidodecahedron: [number, number, number][] = [
-    [PHI, 0, 0],
-    [-PHI, 0, 0],
-    [0, PHI, 0],
-    [0, -PHI, 0],
-    [0, 0, PHI],
-    [0, 0, -PHI],
-  ]
-  for (const sa of [1, -1]) {
-    for (const sb of [1, -1]) {
-      for (const sc of [1, -1]) {
-        const a = (sa * 1) / 2
-        const b = (sb * PHI) / 2
-        const c = (sc * PHI2) / 2
-        icosidodecahedron.push([a, b, c])
-        icosidodecahedron.push([b, c, a])
-        icosidodecahedron.push([c, a, b])
-      }
-    }
-  }
-
-  return icosidodecahedron.map(normalize)
-}
-
-/**
- * Попадает ли направление в одно из окон.
- * Окно — конус вокруг направления с угловым радиусом `angle`.
- */
-export function isInWindow(
-  dir: [number, number, number],
-  preset: WindowPreset,
-  angle: number
+export function isHole(
+  ring: number,
+  index: number,
+  holeStep: number,
+  holeSkew: number
 ): boolean {
-  if (angle <= 0) return false
-  const unit = normalize(dir)
-  const threshold = Math.cos(angle)
-  for (const w of windowDirections(preset)) {
-    const dot = unit[0] * w[0] + unit[1] * w[1] + unit[2] * w[2]
-    if (dot > threshold) return true
-  }
-  return false
+  if (holeStep <= 1) return false
+  return (index + ring * holeSkew) % holeStep === 0
 }
 
 // Переиспользуемые векторы: пересоздавать их в цикле незачем
@@ -140,8 +60,8 @@ export function buildSphereBlocks(
   const rings = options.rings ?? CONFIG.sphere.rings
   const gap = options.gap ?? CONFIG.sphere.gap
   const thickness = options.thickness ?? CONFIG.sphere.thickness
-  const preset = options.preset ?? CONFIG.windows.preset
-  const windowAngle = options.windowAngle ?? CONFIG.windows.angle
+  const holeStep = options.holeStep ?? CONFIG.holes.step
+  const holeSkew = options.holeSkew ?? CONFIG.holes.skew
 
   const blocks: Block[] = []
   // Высота кольца по меридиану — одинакова для всех колец
@@ -158,14 +78,14 @@ export function buildSphereBlocks(
     const phaseShift = ((ring % 2) * Math.PI) / count
 
     for (let index = 0; index < count; index++) {
+      if (isHole(ring, index, holeStep, holeSkew)) continue
+
       const phi = (index * 2 * Math.PI) / count + phaseShift
       const dir: [number, number, number] = [
         Math.sin(theta) * Math.cos(phi),
         Math.cos(theta),
         Math.sin(theta) * Math.sin(phi),
       ]
-
-      if (isInWindow(dir, preset, windowAngle)) continue
 
       /*
        * Поворот блока задаётся полным набором из трёх осей, а не просто
