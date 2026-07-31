@@ -6,7 +6,6 @@ import {
   DepthOfField,
   EffectComposer,
   Glitch,
-  GodRays,
   Noise,
   Vignette,
 } from '@react-three/postprocessing'
@@ -27,7 +26,6 @@ import { useReducedMotion } from '@/lib/use-reduced-motion'
 export function Effects() {
   const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
-  const coreMesh = useSceneStore((state) => state.coreMesh)
   const reducedMotion = useReducedMotion()
   const glitching = phase === 'glitch' && !reducedMotion
 
@@ -65,34 +63,9 @@ export function Effects() {
     />
   )
 
-  /*
-   * Лучи из отверстий сферы.
-   *
-   * Работает это так: постобработка берёт светящееся ядро внутри сферы
-   * и «размазывает» его свет по направлению от центра экрана. Всё, что
-   * загораживает ядро — то есть блоки — этот свет перекрывает. В итоге
-   * лучи пробиваются наружу ровно через отверстия, а не сквозь лёд.
-   *
-   * Пока ядро не смонтировалось, эффект не создаётся: без объекта-
-   * источника он падает.
-   */
-  const rays = coreMesh ? (
-    <GodRays
-      sun={coreMesh}
-      samples={quality === 'high' ? 60 : 30}
-      density={CONFIG.effects.raysDensity}
-      decay={CONFIG.effects.raysDecay}
-      weight={CONFIG.effects.raysWeight}
-      exposure={CONFIG.effects.raysExposure}
-      clampMax={1}
-      blur
-    />
-  ) : null
-
   if (quality === 'low') {
     return (
-      <EffectComposer key={`low-${coreMesh ? 'rays' : 'norays'}`}>
-        {rays ?? <></>}
+      <EffectComposer key="low">
         {bloom}
         <ChromaticAberration offset={vectors.aberration} />
         <Noise opacity={CONFIG.effects.noiseOpacity} />
@@ -103,8 +76,7 @@ export function Effects() {
   }
 
   return (
-    <EffectComposer key={`high-${coreMesh ? 'rays' : 'norays'}`}>
-      {rays ?? <></>}
+    <EffectComposer key="high">
       {bloom}
       {/* Глубина резкости — самый дорогой эффект, в лёгком режиме его нет */}
       <DepthOfField

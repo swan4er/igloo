@@ -1,9 +1,9 @@
 'use client'
 
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
-import { Vector2, type Group } from 'three'
+import { Color, Vector2, type Group, type PointLight } from 'three'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
@@ -11,14 +11,27 @@ import { useMaterialTextures } from '@/lib/use-material-textures'
 
 export function Sphere() {
   const groupRef = useRef<Group>(null)
+  const lightRef = useRef<PointLight>(null)
   const quality = useSceneStore((state) => state.quality)
-  const setCoreMesh = useSceneStore((state) => state.setCoreMesh)
   const textures = useMaterialTextures(
     CONFIG.textures.block,
     CONFIG.textures.blockRepeat
   )
   const normalScale = useMemo(
     () => new Vector2(...CONFIG.textures.normalScale),
+    []
+  )
+
+  /*
+   * Цвет ядра выводится за пределы обычного белого. Так и должно быть:
+   * значение яркости выше единицы попадает в порог свечения и в лучи,
+   * а обычный белый они почти не замечают.
+   */
+  const coreColor = useMemo(
+    () =>
+      new Color(CONFIG.coreLight.color).multiplyScalar(
+        CONFIG.coreLight.coreBrightness
+      ),
     []
   )
 
@@ -29,6 +42,21 @@ export function Sphere() {
       }),
     [quality]
   )
+
+  /*
+   * Внутренний свет разводится с землёй по слоям.
+   *
+   * Свет переносится на отдельный слой, и туда же добавляются кирпичи.
+   * Земля на этом слое не значится, поэтому свет её просто не касается,
+   * сколько бы силы ему ни дали. Без этого приёма выбор был бы плохой:
+   * либо тусклая изнанка кладки, либо выбеленное пятно на снегу.
+   */
+  useEffect(() => {
+    lightRef.current?.layers.set(CONFIG.coreLight.layer)
+    groupRef.current?.traverse((object) => {
+      object.layers.enable(CONFIG.coreLight.layer)
+    })
+  }, [blocks])
 
   useFrame((_, delta) => {
     if (groupRef.current) {
@@ -43,6 +71,7 @@ export function Sphere() {
     >
       {/* Источник света внутри — именно он подсвечивает щели и отверстия */}
       <pointLight
+        ref={lightRef}
         color={CONFIG.coreLight.color}
         intensity={CONFIG.coreLight.intensity}
         distance={CONFIG.coreLight.distance}
@@ -50,10 +79,10 @@ export function Sphere() {
 
       {/* Светящееся ядро. Само по себе оно почти не видно за блоками,
           но именно от него постобработка рисует лучи, пробивающиеся
-          наружу через отверстия */}
-      <mesh ref={setCoreMesh}>
+          наружу через окна */}
+      <mesh>
         <sphereGeometry args={[CONFIG.coreLight.coreRadius, 24, 24]} />
-        <meshBasicMaterial color={CONFIG.coreLight.color} toneMapped={false} />
+        <meshBasicMaterial color={coreColor} toneMapped={false} />
       </mesh>
 
       <group ref={groupRef}>

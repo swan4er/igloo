@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import type { Mesh } from 'three'
 import { CONFIG } from './config'
 
 export type Phase = 'scene' | 'glitch' | 'landing'
@@ -22,21 +21,14 @@ type SceneState = {
   /** Меняется трижды за сессию, на неё подписываться можно */
   phase: Phase
   quality: Quality
-  /**
-   * Светящееся ядро внутри сферы. Постобработка рисует от него лучи,
-   * а живёт оно в другом компоненте — поэтому ссылка кладётся сюда.
-   */
-  coreMesh: Mesh | null
   setProgress: (progress: number) => void
   setQuality: (quality: Quality) => void
-  setCoreMesh: (mesh: Mesh | null) => void
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
   progress: 0,
   phase: 'scene',
   quality: 'high',
-  coreMesh: null,
   setProgress: (raw) => {
     const progress = Math.min(1, Math.max(0, raw))
     const phase = phaseFromProgress(progress)
@@ -44,5 +36,4 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     else set({ progress, phase })
   },
   setQuality: (quality) => set({ quality }),
-  setCoreMesh: (coreMesh) => set({ coreMesh }),
 }))
