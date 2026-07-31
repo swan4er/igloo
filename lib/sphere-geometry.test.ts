@@ -1,40 +1,59 @@
 import { describe, it, expect } from 'vitest'
 import { Quaternion, Vector3 } from 'three'
-import { buildSphereBlocks, isHole } from './sphere-geometry'
+import { buildSphereBlocks, holeIndices } from './sphere-geometry'
 
-describe('isHole', () => {
-  it('при шаге меньше двух отверстий нет вовсе', () => {
-    for (let ring = 0; ring < 12; ring++) {
-      for (let index = 0; index < 20; index++) {
-        expect(isHole(ring, index, 0, 1)).toBe(false)
-        expect(isHole(ring, index, 1, 1)).toBe(false)
-      }
+describe('holeIndices', () => {
+  it('без колонн отверстий нет вовсе', () => {
+    expect(holeIndices(0, 24, 0, 0).size).toBe(0)
+  })
+
+  it('в узком кольце отверстий не делает', () => {
+    // У полюсов кирпичей мало: дырки съели бы там всю шапку
+    expect(holeIndices(0, 6, 6, 0).size).toBe(0)
+    expect(holeIndices(0, 11, 6, 0).size).toBe(0)
+  })
+
+  it('ставит ровно столько отверстий, сколько задано колонн', () => {
+    for (const count of [12, 17, 19, 24, 31]) {
+      expect(holeIndices(3, count, 6, 0).size).toBe(6)
     }
   })
 
-  it('вырезает ровно каждый N-й кирпич', () => {
-    for (const step of [3, 4, 5]) {
-      let holes = 0
-      const total = 600
-      for (let index = 0; index < total; index++) {
-        if (isHole(0, index, step, 0)) holes++
-      }
-      expect(holes).toBe(total / step)
+  it('отверстия стоят на одних и тех же меридианах во всех кольцах', () => {
+    // Это и есть проверка симметрии. Раньше отверстий в кольце было
+    // «сколько влезет», их количество плавало от кольца к кольцу,
+    // и сфера выглядела обстрелянной дробью.
+    const columns = 6
+    for (let ring = 2; ring < 10; ring++) {
+      const count = 14 + ring
+      const brickShift = (ring % 2) * 0.5
+      const longitudes = [...holeIndices(ring, count, columns, 0)]
+        .map((index) => ((index + brickShift) / count) % 1)
+        .sort((a, b) => a - b)
+
+      longitudes.forEach((longitude, k) => {
+        // Каждая дырка обязана попасть на свой меридиан с точностью
+        // до половины кирпича
+        expect(Math.abs(longitude - k / columns)).toBeLessThan(
+          0.5 / count + 1e-9
+        )
+      })
     }
   })
 
-  it('узор сдвигается по рядам, а не встаёт колоннами', () => {
-    // При сдвиге 1 отверстие в соседнем ряду обязано оказаться
-    // на другом месте — иначе дырки выстроятся вертикально
-    for (let index = 0; index < 30; index++) {
-      const inThisRing = isHole(4, index, 3, 1)
-      const inNextRing = isHole(5, index, 3, 1)
-      expect(inThisRing && inNextRing).toBe(false)
+  it('промежутки между отверстиями одинаковые, включая стык кольца', () => {
+    for (const count of [17, 19, 21, 23, 24, 29]) {
+      const holes = [...holeIndices(3, count, 6, 0)].sort((a, b) => a - b)
+      const gaps = holes.map(
+        (hole, i) => (holes[(i + 1) % holes.length] - hole + count) % count
+      )
+      expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1)
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(2)
     }
   })
 
   it('детерминирован', () => {
-    expect(isHole(3, 7, 3, 1)).toBe(isHole(3, 7, 3, 1))
+    expect([...holeIndices(3, 24, 6, 0)]).toEqual([...holeIndices(3, 24, 6, 0)])
   })
 })
 
@@ -59,8 +78,6 @@ describe('buildSphereBlocks', () => {
 
   it('блок повёрнут лицом от центра сферы', () => {
     for (const { position, quaternion } of buildSphereBlocks()) {
-      // Локальная ось Z блока (его толщина) после поворота обязана
-      // совпасть с направлением из центра сферы наружу
       const forward = new Vector3(0, 0, 1).applyQuaternion(
         new Quaternion(...quaternion)
       )
@@ -70,9 +87,8 @@ describe('buildSphereBlocks', () => {
   })
 
   it('блоки не перекошены: ширина идёт строго вдоль кольца', () => {
-    // Локальная ось X блока (его ширина) обязана лежать в горизонтальной
-    // плоскости — как кирпич в кладке. Именно эта проверка ловит поворот
-    // блока вокруг собственной нормали, из-за которого блоки встают вкривь.
+    // Ловит поворот блока вокруг собственной нормали, из-за которого
+    // кирпичи встают вкривь
     for (const { quaternion } of buildSphereBlocks()) {
       const width = new Vector3(1, 0, 0).applyQuaternion(
         new Quaternion(...quaternion)
@@ -83,7 +99,7 @@ describe('buildSphereBlocks', () => {
 
   it('блоки не пересекаются: соседи по кольцу разнесены на зазор', () => {
     const gap = 0.2
-    const blocks = buildSphereBlocks({ gap, holeStep: 0 })
+    const blocks = buildSphereBlocks({ gap, holeColumns: 0 })
     const byRing = new Map<number, typeof blocks>()
     for (const block of blocks) {
       const list = byRing.get(block.ring) ?? []
@@ -101,32 +117,23 @@ describe('buildSphereBlocks', () => {
           a.position[1] - b.position[1],
           a.position[2] - b.position[2]
         )
-        // расстояние между центрами должно быть больше суммы полуширин
         expect(distance).toBeGreaterThan((a.size[0] + b.size[0]) / 2)
       }
     }
   })
 
   it('количество блоков растёт при увеличении числа колец', () => {
-    const few = buildSphereBlocks({ rings: 6, holeStep: 0 })
-    const many = buildSphereBlocks({ rings: 14, holeStep: 0 })
+    const few = buildSphereBlocks({ rings: 6, holeColumns: 0 })
+    const many = buildSphereBlocks({ rings: 14, holeColumns: 0 })
     expect(many.length).toBeGreaterThan(few.length)
   })
 
-  it('отверстия убирают примерно нужную долю кирпичей', () => {
-    const solid = buildSphereBlocks({ holeStep: 0 }).length
-    const perforated = buildSphereBlocks({ holeStep: 3, holeSkew: 1 }).length
-    const removed = (solid - perforated) / solid
-    expect(removed).toBeGreaterThan(0.25)
-    expect(removed).toBeLessThan(0.4)
-  })
-
-  it('чем больше шаг, тем меньше отверстий', () => {
-    const counts = [3, 4, 6].map(
-      (holeStep) => buildSphereBlocks({ holeStep }).length
+  it('чем больше колонн, тем меньше остаётся кирпичей', () => {
+    const counts = [4, 6, 9].map(
+      (holeColumns) => buildSphereBlocks({ holeColumns }).length
     )
     for (let i = 1; i < counts.length; i++) {
-      expect(counts[i]).toBeGreaterThan(counts[i - 1])
+      expect(counts[i]).toBeLessThan(counts[i - 1])
     }
   })
 })

@@ -17,28 +17,57 @@ export type SphereOptions = {
   rings: number
   gap: number
   thickness: number
-  /** Вырезается каждый N-й кирпич. 0 — сплошная сфера без отверстий */
-  holeStep: number
-  /** Сдвиг узора между соседними рядами: 1 даёт диагональ */
+  /** Сколько колонн отверстий идёт по сфере. 0 — сплошная сфера */
+  holeColumns: number
+  /** Сдвиг колонн между рядами в долях шага: 0 — строго вертикально */
   holeSkew: number
 }
 
 /**
- * Есть ли на этом месте отверстие.
+ * Номера кирпичей, которые не ставятся в этом кольце.
  *
- * Отверстия не вырезаются геометрически — вместо этого просто
- * не ставится каждый N-й кирпич. Края получаются идеально ровными
- * (это же целый блок), узор строго регулярный, и никакой случайности.
- * Сдвиг по рядам не даёт дыркам выстроиться в вертикальные колонны.
+ * Отверстия не вырезаются геометрически: просто не ставится часть
+ * кирпичей, поэтому края отверстий ровные по определению.
+ *
+ * Главное здесь — отверстия привязаны к долготе, а не к количеству
+ * кирпичей. Колонн отверстий всегда одно и то же число, и они стоят на
+ * одних и тех же меридианах во всех кольцах, поэтому складываются в
+ * ровные вертикальные линии.
+ *
+ * Так делать пришлось не сразу. Если раскладывать отверстия «через
+ * каждые N кирпичей», их количество в кольце получается разным (в
+ * широком кольце пять, в соседнем четыре — просто потому, что кирпичей
+ * там меньше). Дырки перестают попадать друг под друга, и сфера
+ * выглядит обстрелянной дробью, даже когда промежутки в каждом
+ * отдельном кольце одинаковые.
+ *
+ * У полюсов, где кирпичей меньше чем вдвое больше числа колонн,
+ * отверстий нет вовсе: иначе дырки съедят там почти всю шапку.
  */
-export function isHole(
+export function holeIndices(
   ring: number,
-  index: number,
-  holeStep: number,
+  count: number,
+  holeColumns: number,
   holeSkew: number
-): boolean {
-  if (holeStep <= 1) return false
-  return (index + ring * holeSkew) % holeStep === 0
+): Set<number> {
+  const holes = new Set<number>()
+  if (holeColumns < 1 || count < holeColumns * 2) return holes
+
+  for (let column = 0; column < holeColumns; column++) {
+    // Доля окружности, на которой стоит эта колонна
+    const fraction = (column + ring * holeSkew) / holeColumns
+    /*
+     * Кладка в нечётных рядах сдвинута на полкирпича, поэтому долгота
+     * блока равна (index + сдвиг) / count. Чтобы попасть в колонну,
+     * этот сдвиг нужно вычесть — иначе отверстия в соседних рядах
+     * разъедутся ровно на полкирпича.
+     */
+    const brickShift = (ring % 2) * 0.5
+    const index = Math.round(fraction * count - brickShift)
+    holes.add(((index % count) + count) % count)
+  }
+
+  return holes
 }
 
 // Переиспользуемые векторы: пересоздавать их в цикле незачем
@@ -60,7 +89,7 @@ export function buildSphereBlocks(
   const rings = options.rings ?? CONFIG.sphere.rings
   const gap = options.gap ?? CONFIG.sphere.gap
   const thickness = options.thickness ?? CONFIG.sphere.thickness
-  const holeStep = options.holeStep ?? CONFIG.holes.step
+  const holeColumns = options.holeColumns ?? CONFIG.holes.columns
   const holeSkew = options.holeSkew ?? CONFIG.holes.skew
 
   const blocks: Block[] = []
@@ -76,9 +105,10 @@ export function buildSphereBlocks(
     const count = Math.max(1, Math.round(circumference / ringHeight))
     // Кирпичная перевязка: каждый второй ряд сдвинут на полшага
     const phaseShift = ((ring % 2) * Math.PI) / count
+    const holes = holeIndices(ring, count, holeColumns, holeSkew)
 
     for (let index = 0; index < count; index++) {
-      if (isHole(ring, index, holeStep, holeSkew)) continue
+      if (holes.has(index)) continue
 
       const phi = (index * 2 * Math.PI) / count + phaseShift
       const dir: [number, number, number] = [
