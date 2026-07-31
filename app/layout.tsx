@@ -18,7 +18,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ru" className={mono.variable}>
-      <body className="bg-[#0b0e12] font-[family-name:var(--font-mono)] text-slate-200 antialiased">
+      <body className="bg-surface font-[family-name:var(--font-mono)] text-body antialiased">
         {children}
       </body>
     </html>

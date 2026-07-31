@@ -40,7 +40,7 @@ export default function Home() {
         </div>
       </section>
 
-      <div className="relative bg-[#0b0e12]">
+      <div className="relative bg-surface">
         <HowSphere />
         <HowSnow />
         <HowLight />

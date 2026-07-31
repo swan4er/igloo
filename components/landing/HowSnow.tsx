@@ -2,10 +2,24 @@
 
 import { useEffect, useRef } from 'react'
 
+/*
+ * Цвета полотна.
+ *
+ * Свежий снег чуть светлее фона страницы: иначе поле сливается с ней и
+ * читается не как поверхность, а как дыра в вёрстке. След — холодный
+ * тёмный тон той же синевы, что и весь текст.
+ */
+const SNOW = '#f2f4f7'
+const FADE = 'rgba(242,244,247,0.028)'
+
 /**
- * Живой пример того самого приёма: под курсором рисуется пятно, всё
- * полотно каждый кадр чуть темнеет. В сцене эта картинка отдаётся
- * материалу земли как карта рельефа, здесь она показана как есть.
+ * Живой пример того самого приёма: под курсором остаётся след, всё
+ * полотно каждый кадр чуть выцветает. В сцене эта картинка отдаётся
+ * материалу земли как карта высоты, здесь она показана как есть.
+ *
+ * Цвета здесь обратные тем, что в сцене: страница светлая, и след
+ * читается тёмным, а не светлым. Движку это безразлично — он смотрит
+ * на разницу яркости, а не на её направление.
  *
  * Секция не рассказывает про приём, а даёт его потрогать. Код внутри
  * ровно тот же, что и в сцене, только без трёхмерной части.
@@ -40,7 +54,7 @@ function SnowTrail() {
       canvas.width = Math.floor(width * ratio)
       canvas.height = Math.floor(height * ratio)
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      context.fillStyle = '#0b0e12'
+      context.fillStyle = SNOW
       context.fillRect(0, 0, width, height)
     }
 
@@ -69,9 +83,9 @@ function SnowTrail() {
         return
       }
 
-      // Полотно медленно темнеет: так следы затягиваются сами собой
+      // Полотно медленно выцветает: так следы затягиваются сами собой
       context.globalCompositeOperation = 'source-over'
-      context.fillStyle = 'rgba(11,14,18,0.035)'
+      context.fillStyle = FADE
       context.fillRect(0, 0, width, height)
 
       const point = pointer.current
@@ -85,8 +99,8 @@ function SnowTrail() {
           point.y,
           radius
         )
-        gradient.addColorStop(0, 'rgba(207,228,255,0.42)')
-        gradient.addColorStop(1, 'rgba(207,228,255,0)')
+        gradient.addColorStop(0, 'rgba(53,69,94,0.22)')
+        gradient.addColorStop(1, 'rgba(53,69,94,0)')
         context.fillStyle = gradient
         context.beginPath()
         context.arc(point.x, point.y, radius, 0, Math.PI * 2)
@@ -119,11 +133,11 @@ function SnowTrail() {
         onPointerLeave={() => {
           pointer.current = null
         }}
-        className="h-[240px] w-full touch-none rounded-sm border border-slate-100/10 sm:h-[320px]"
+        className="h-[240px] w-full touch-none rounded-sm border border-rule sm:h-[320px]"
         aria-label="Полотно, на котором курсор оставляет затухающий след"
         role="img"
       />
-      <p className="pointer-events-none absolute bottom-4 left-4 text-[11px] uppercase tracking-[0.25em] text-slate-500">
+      <p className="pointer-events-none absolute bottom-4 left-4 text-[11px] uppercase tracking-[0.25em] text-muted">
         проведите курсором
       </p>
     </div>
@@ -132,12 +146,12 @@ function SnowTrail() {
 
 export function HowSnow() {
   return (
-    <section className="border-t border-slate-100/10">
+    <section className="border-t border-rule">
       <div className="mx-auto max-w-6xl px-6 py-28 sm:py-40">
-        <p className="text-[11px] uppercase tracking-[0.35em] text-slate-500">
+        <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
           02 / снег
         </p>
-        <h2 className="mt-8 max-w-[20ch] text-3xl leading-[1.15] tracking-tight text-slate-100 sm:text-5xl">
+        <h2 className="mt-8 max-w-[20ch] text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
           Снег помнит курсор
         </h2>
 
@@ -146,18 +160,18 @@ export function HowSnow() {
         </div>
 
         <div className="mt-14 grid gap-x-16 gap-y-8 sm:grid-cols-2">
-          <p className="max-w-[46ch] text-sm leading-[1.75] tracking-[0.01em] text-slate-400">
+          <p className="max-w-[46ch] text-sm leading-[1.75] tracking-[0.01em] text-body">
             Это обычный двумерный холст, тот же, на котором в браузере рисуют
-            графики. Под курсором на нём появляется светлое пятно, а всё
-            полотно каждый кадр чуть темнеет: поэтому следы затягиваются сами.
+            графики. Под курсором на нём остаётся пятно, а всё полотно каждый
+            кадр чуть выцветает: поэтому следы затягиваются сами.
           </p>
           <div className="max-w-[46ch]">
-            <p className="text-sm leading-[1.75] tracking-[0.01em] text-slate-400">
-              В сцене эта картинка отдаётся материалу земли как карта рельефа:
-              где светлее, там вершины проседают вниз. Никакого волшебства,
-              просто картинка, которую читают как высоту.
+            <p className="text-sm leading-[1.75] tracking-[0.01em] text-body">
+              В сцене эта картинка отдаётся материалу земли как карта высоты:
+              где остался след, там вершины проседают вниз. Никакого
+              волшебства, просто картинка, которую читают как рельеф.
             </p>
-            <p className="mt-6 text-sm leading-[1.75] tracking-[0.01em] text-[oklch(78%_0.09_245)]">
+            <p className="mt-6 text-sm leading-[1.75] tracking-[0.01em] text-accent">
               Самый эффектный элемент сцены сделан инструментом, который знает
               любой фронтендер.
             </p>

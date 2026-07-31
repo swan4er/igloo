@@ -22,7 +22,7 @@ function BrickDiagram() {
         cy="0"
         r={3 * scale}
         fill="none"
-        stroke="oklch(72% 0.04 245 / 0.18)"
+        stroke="oklch(30% 0.02 250 / 0.22)"
         strokeWidth="0.75"
       />
       {blocks.map((block) => {
@@ -39,7 +39,7 @@ function BrickDiagram() {
             width={block.size[0] * scale}
             height={block.size[1] * scale}
             rx={2}
-            fill={`oklch(80% 0.05 245 / ${depth})`}
+            fill={`oklch(34% 0.035 250 / ${depth})`}
           />
         )
       })}
@@ -51,30 +51,30 @@ export function HowSphere() {
   return (
     <section className="mx-auto grid max-w-6xl gap-x-16 gap-y-12 px-6 py-28 sm:py-40 lg:grid-cols-[1fr_auto] lg:items-center">
       <div className="max-w-[46ch]">
-        <p className="text-[11px] uppercase tracking-[0.35em] text-slate-500">
+        <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
           01 / кладка
         </p>
-        <h2 className="mt-8 text-3xl leading-[1.15] tracking-tight text-slate-100 sm:text-5xl">
+        <h2 className="mt-8 text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
           Сфера собрана кодом
         </h2>
-        <p className="mt-8 text-sm leading-[1.75] tracking-[0.01em] text-slate-400">
+        <p className="mt-8 text-sm leading-[1.75] tracking-[0.01em] text-body">
           Кирпичи раскладываются по кольцам. Чем шире кольцо, тем больше в нём
           кирпичей: их количество считается от длины окружности, поэтому размер
           блока остаётся примерно одинаковым и у полюса, и на экваторе. Каждый
           второй ряд сдвинут на полкирпича, чтобы швы не выстраивались в
           вертикальные линии.
         </p>
-        <p className="mt-6 text-sm leading-[1.75] tracking-[0.01em] text-slate-400">
+        <p className="mt-6 text-sm leading-[1.75] tracking-[0.01em] text-body">
           Окна тоже не вырезаны. Это просто кирпичи, которые не поставили.
         </p>
-        <p className="mt-10 border-t border-slate-100/10 pt-6 text-sm leading-[1.75] tracking-[0.01em] text-[oklch(78%_0.09_245)]">
+        <p className="mt-10 border-t border-rule pt-6 text-sm leading-[1.75] tracking-[0.01em] text-accent">
           Ни одной готовой модели: форма здесь функция, а не файл.
         </p>
       </div>
 
       <div className="justify-self-start lg:justify-self-end">
         <BrickDiagram />
-        <p className="mt-5 max-w-[26rem] text-[11px] leading-relaxed tracking-[0.15em] text-slate-600">
+        <p className="mt-5 max-w-[26rem] text-[11px] leading-relaxed tracking-[0.15em] text-faint">
           Схема нарисована той же функцией, что раскладывает сферу в сцене
         </p>
       </div>

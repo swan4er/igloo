@@ -28,7 +28,7 @@ export function Loader() {
     <Html center>
       <div
         ref={ref}
-        className="whitespace-nowrap text-xs tracking-widest text-slate-300"
+        className="whitespace-nowrap text-xs tracking-widest text-muted"
       >
         0%
       </div>
