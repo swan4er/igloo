@@ -1,16 +1,48 @@
 'use client'
 
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { Environment } from '@react-three/drei'
+import { Environment, PerformanceMonitor } from '@react-three/drei'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { Loader } from './Loader'
+import { NoWebGL } from './NoWebGL'
+
+/** Есть ли в браузере рабочий WebGL */
+function detectWebGL(): boolean {
+  try {
+    const canvas = document.createElement('canvas')
+    return Boolean(
+      canvas.getContext('webgl2') ??
+        canvas.getContext('webgl') ??
+        canvas.getContext('experimental-webgl')
+    )
+  } catch {
+    return false
+  }
+}
 
 export function Scene({ children }: { children?: ReactNode }) {
   const phase = useSceneStore((state) => state.phase)
   const quality = useSceneStore((state) => state.quality)
+  const setQuality = useSceneStore((state) => state.setQuality)
   const shadows = quality === 'high' ? CONFIG.quality.shadows : CONFIG.low.shadows
+  const [supported, setSupported] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    setSupported(detectWebGL())
+    /*
+     * На телефонах и планшетах сразу включаем облегчённый режим.
+     * Ждать, пока счётчик кадров сам заметит просадку, — значит
+     * показать человеку несколько секунд тормозов.
+     */
+    const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+    if (coarsePointer || window.innerWidth < 768) setQuality('low')
+  }, [setQuality])
+
+  // На сервере и до проверки ничего не рисуем, чтобы разметка совпала
+  if (supported === null) return null
+  if (!supported) return <NoWebGL />
 
   return (
     <Canvas
@@ -29,6 +61,12 @@ export function Scene({ children }: { children?: ReactNode }) {
       // в three.js и молча подменяется на этот же
       shadows={shadows ? 'percentage' : false}
     >
+      {/* Следит за частотой кадров и сам понижает качество на слабой машине */}
+      <PerformanceMonitor
+        onDecline={() => setQuality('low')}
+        onIncline={() => setQuality('high')}
+      />
+
       <color attach="background" args={[CONFIG.fog.color]} />
       <fogExp2 attach="fog" args={[CONFIG.fog.color, CONFIG.fog.density]} />
 

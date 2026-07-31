@@ -2,6 +2,7 @@
 
 import { useRef } from 'react'
 import { Scene } from '@/components/scene/Scene'
+import { SceneBoundary } from '@/components/scene/SceneBoundary'
 import { CameraRig } from '@/components/scene/CameraRig'
 import { Sphere } from '@/components/scene/Sphere'
 import { Terrain } from '@/components/scene/Terrain'
@@ -19,14 +20,16 @@ export default function Home() {
     <main>
       <section ref={sectionRef} className="relative h-[400vh]">
         <div className="sticky top-0 h-screen w-full overflow-hidden">
-          <Scene>
-            <CameraRig />
-            <Terrain />
-            <Sphere />
-            <Snowfall />
-            <GroundFog />
-            <Effects />
-          </Scene>
+          <SceneBoundary>
+            <Scene>
+              <CameraRig />
+              <Terrain />
+              <Sphere />
+              <Snowfall />
+              <GroundFog />
+              <Effects />
+            </Scene>
+          </SceneBoundary>
           <Hud />
         </div>
       </section>

@@ -5,8 +5,10 @@ import { useFrame } from '@react-three/fiber'
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
+import { useReducedMotion } from '@/lib/use-reduced-motion'
 
 export function CameraRig() {
+  const reducedMotion = useReducedMotion()
   const lookAt = useRef(new Vector3())
   const position = useRef(new Vector3())
 
@@ -39,8 +41,9 @@ export function CameraRig() {
     pathCurve.getPointAt(Math.min(0.999999, progress), position.current)
     targetCurve.getPointAt(Math.min(0.999999, progress), lookAt.current)
 
-    // Микро-дрожание, чтобы кадр не выглядел мёртвым
-    const shake = CONFIG.camera.shake
+    // Микро-дрожание, чтобы кадр не выглядел мёртвым.
+    // При системной настройке «меньше движения» его быть не должно
+    const shake = reducedMotion ? 0 : CONFIG.camera.shake
     position.current.x += Math.sin(time * 0.7) * shake
     position.current.y += Math.sin(time * 0.9 + 1.3) * shake
 
