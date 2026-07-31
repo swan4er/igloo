@@ -7,6 +7,7 @@ import { CONFIG } from '@/lib/config'
 import { useSceneStore } from '@/lib/store'
 import { Loader } from './Loader'
 import { NoWebGL } from './NoWebGL'
+import { Sky } from './Sky'
 
 /** Есть ли в браузере рабочий WebGL */
 function detectWebGL(): boolean {
@@ -71,6 +72,8 @@ export function Scene({ children }: { children?: ReactNode }) {
       <fogExp2 attach="fog" args={[CONFIG.fog.color, CONFIG.fog.density]} />
 
       <Suspense fallback={<Loader />}>
+        {/* Небо: градиентный купол за всей сценой */}
+        <Sky />
         {/* Панорама снежного поля задаёт весь свет и отражения.
             Файл локальный: его кладёт `npm run assets` */}
         <Environment files={CONFIG.textures.hdri} environmentIntensity={0.85} />
