@@ -1,97 +1,168 @@
-/*
- * Ребро без фаски и с фаской: разница в том, как ложится блик.
+'use client'
+
+import { useState } from 'react'
+import { CONFIG } from '@/lib/config'
+import { Slider } from './Slider'
+
+/**
+ * Ребро с настраиваемой фаской.
  *
- * Обе фигуры тёмные, хотя страница светлая. Иначе показывать нечего:
- * весь смысл в яркой полосе на скруглении, а светлая полоса читается
- * только на тёмном теле.
+ * Фигура тёмная, хотя страница светлая: весь смысл в яркой полосе на
+ * скруглении, а светлая полоса читается только на тёмном теле.
+ *
+ * Блик собран градиентом, ширина которого равна ширине фаски. Это то
+ * же, что происходит в сцене: на остром ребре нормаль перескакивает с
+ * грани на грань мгновенно и отражение обрывается, а на скруглении она
+ * поворачивается плавно, и та же подсветка размазывается в полосу.
  */
-function EdgeComparison() {
+function BevelDemo({ bevel }: { bevel: number }) {
+  // Половина ширины блика в долях ширины фигуры
+  const half = Math.max(0.004, bevel * 0.5)
+  const light = 42 + bevel * 108
+
   return (
     <svg
-      viewBox="0 0 220 96"
-      className="h-auto w-full max-w-[13rem]"
-      aria-label="Сравнение: у острого ребра блик обрывается, у скруглённого собирается в полосу"
+      viewBox="0 0 200 130"
+      className="h-auto w-full"
+      aria-label={`Ребро со скруглением ${bevel.toFixed(2)}: чем больше фаска, тем шире блик`}
       role="img"
     >
       <defs>
-        <linearGradient id="sharp" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0.49" stopColor="oklch(36% 0.022 250)" />
-          <stop offset="0.51" stopColor="oklch(54% 0.028 250)" />
-        </linearGradient>
-        <linearGradient id="beveled" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0.36" stopColor="oklch(36% 0.022 250)" />
-          <stop offset="0.5" stopColor="oklch(93% 0.035 250)" />
-          <stop offset="0.64" stopColor="oklch(54% 0.028 250)" />
+        <linearGradient id="bevel-face" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="oklch(34% 0.022 250)" />
+          <stop
+            offset={Math.max(0, 0.5 - half).toFixed(3)}
+            stopColor="oklch(38% 0.024 250)"
+          />
+          <stop offset="0.5" stopColor={`oklch(${light}% 0.03 250)`} />
+          <stop
+            offset={Math.min(1, 0.5 + half).toFixed(3)}
+            stopColor="oklch(52% 0.028 250)"
+          />
+          <stop offset="1" stopColor="oklch(44% 0.024 250)" />
         </linearGradient>
       </defs>
-      <rect x="4" y="12" width="88" height="72" fill="url(#sharp)" />
-      <rect x="120" y="12" width="88" height="72" rx="14" fill="url(#beveled)" />
+      <rect
+        x="14"
+        y="10"
+        width="172"
+        height="110"
+        rx={bevel * 74}
+        fill="url(#bevel-face)"
+      />
     </svg>
   )
 }
 
+/** Слои, из которых складывается ощущение дорогой картинки */
 const LAYERS = [
   {
-    title: 'Скруглённые рёбра',
-    text: 'На фаске свет собирается в яркую полосу. У острого ребра переход обрывается, и объект читается как пластиковый.',
+    title: 'Контурное свечение',
+    value: `sheen ${CONFIG.material.sheen}`,
+    text: 'Края, повёрнутые от зрителя, светлее середины. Это встроенное свойство физического материала, придуманное для ткани: у бархата так ведёт себя ворс. Ни одной строки шейдера, одно число в настройках.',
   },
   {
     title: 'Источник внутри',
-    text: 'Свет стоит в центре сферы и выходит наружу через щели и окна. Нижние грани оказываются ярче верхних, а не наоборот.',
+    value: `${CONFIG.coreLight.intensity} · ${CONFIG.coreLight.distance} м`,
+    text: 'Точечный свет стоит в центре сферы и гаснет к восемнадцати метрам. Наружу он выходит через зазоры между кирпичами, поэтому нижние грани оказываются ярче верхних. Снаружи так не бывает, и глаз сразу считывает, что внутри что-то есть.',
   },
   {
-    title: 'Свечение по контуру',
-    text: 'Края, повёрнутые от зрителя, светятся сильнее центра. Это физика отражения на скользящих углах, а не подрисовка.',
+    title: 'Ядро ярче белого',
+    value: `× ${CONFIG.coreLight.coreBrightness}`,
+    text: `Шарик радиусом ${CONFIG.coreLight.coreRadius} м светится цветом, умноженным на ${CONFIG.coreLight.coreBrightness}. Значение выше единицы обязательно: в ореол собирается только то, что ярче порога, а обычный белый до него не дотягивает.`,
   },
   {
-    title: 'Ореол и размытие',
-    text: 'Пересвеченные места растекаются свечением за пределы объекта, дальний план уходит в расфокус. Так снимает оптика.',
+    title: 'Порог свечения',
+    value: `${CONFIG.effects.bloomThreshold}`,
+    text: 'Светиться начинает только то, что ярче девяноста двух процентов яркости. Порог держится высоким намеренно: снег и сам почти белый, и стоит его опустить, как в ореол уходит весь кадр и картинка превращается в молоко.',
+  },
+  {
+    title: 'Приглушённый снег',
+    value: CONFIG.terrain.color,
+    text: 'Земля отражает заметно меньше настоящего снега. Иначе свет изнутри сферы выбивает её в чистый белый, и кратер под объектом пропадает вместе со всем остальным рельефом.',
   },
 ]
 
 export function HowLight() {
+  const [bevel, setBevel] = useState(CONFIG.sphere.bevel)
+
   return (
     <section className="border-t border-rule bg-surface-lift">
-      <div className="mx-auto max-w-6xl px-6 py-28 sm:py-40">
-        <div className="flex flex-col gap-14 sm:flex-row sm:items-end sm:justify-between">
-          {/* min-w-0 обязателен: без него flex-элемент сжимается по
-              самому длинному слову и заголовок рассыпается в лесенку */}
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
-              03 / свет
+      <div className="mx-auto max-w-6xl px-6 py-24 sm:py-32">
+        <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
+          03 / свет
+        </p>
+
+        <div className="mt-8 grid gap-x-16 gap-y-12 lg:grid-cols-[19rem_1fr] lg:items-start">
+          <div className="lg:sticky lg:top-16">
+            <BevelDemo bevel={bevel} />
+            <div className="mt-6">
+              <Slider
+                label="фаска"
+                value={bevel}
+                min={0}
+                max={0.5}
+                step={0.01}
+                format={(value) => value.toFixed(2)}
+                onChange={setBevel}
+              />
+            </div>
+            <p className="mt-6 max-w-[38ch] text-[11px] leading-relaxed tracking-[0.1em] text-faint">
+              Сведите фаску к нулю: блик схлопнется в линию перепада, и объект
+              станет читаться пластиковым. В сцене это число стоит на{' '}
+              {CONFIG.sphere.bevel} от толщины кирпича.
             </p>
-            <h2 className="mt-8 max-w-[16ch] text-balance text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
+          </div>
+
+          <div>
+            <h2 className="max-w-[16ch] text-balance text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
               Дорого выглядит свет, а не материал
             </h2>
-          </div>
-          <div className="shrink-0">
-            <EdgeComparison />
-            <p className="mt-4 max-w-[13rem] text-[11px] leading-relaxed tracking-[0.15em] text-faint">
-              Слева острое ребро, справа фаска
+
+            <p className="mt-8 max-w-[58ch] text-sm leading-[1.75] text-body">
+              Прозрачного стекла в сцене нет вообще: сквозь лёд ничего не
+              видно, преломление не считается. Всё впечатление собрано из пяти
+              настроек, и ни одна из них не про материал как таковой.
             </p>
+
+            <dl className="mt-10 divide-y divide-rule border-y border-rule">
+              {LAYERS.map((layer) => (
+                <div key={layer.title} className="py-5">
+                  <div className="flex items-baseline justify-between gap-6">
+                    <dt className="text-sm tracking-[0.02em] text-ink">
+                      {layer.title}
+                    </dt>
+                    <span className="shrink-0 text-[11px] tabular-nums tracking-[0.1em] text-accent">
+                      {layer.value}
+                    </span>
+                  </div>
+                  <dd className="mt-3 max-w-[62ch] text-sm leading-[1.7] text-body">
+                    {layer.text}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
 
-        <dl className="mt-16 divide-y divide-rule border-y border-rule">
-          {LAYERS.map((layer) => (
-            <div
-              key={layer.title}
-              className="grid gap-2 py-6 sm:grid-cols-[16rem_1fr] sm:gap-12"
-            >
-              <dt className="text-sm tracking-[0.02em] text-ink">
-                {layer.title}
-              </dt>
-              <dd className="max-w-[62ch] text-sm leading-[1.75] tracking-[0.01em] text-body">
-                {layer.text}
-              </dd>
-            </div>
-          ))}
-        </dl>
-
-        <p className="mt-12 max-w-[52ch] text-sm leading-[1.75] tracking-[0.01em] text-accent">
-          Прозрачного стекла здесь нет вообще: сквозь лёд ничего не видно.
-          Ощущение дороговизны создают освещение и оптика.
-        </p>
+        <div className="mt-14 grid gap-x-16 gap-y-6 lg:grid-cols-[19rem_1fr]">
+          <p className="text-[11px] uppercase tracking-[0.25em] text-muted">
+            что не сработало
+          </p>
+          <div>
+            <p className="max-w-[62ch] text-sm leading-[1.75] text-body">
+              Свет изнутри пересвечивал снег, и напрашивалось очевидное:
+              развести источник и землю по слоям, чтобы свет доставал кирпичи,
+              но не поверхность. В three.js так нельзя. Слой источника
+              сверяется со слоями камеры, а не со слоями объектов, которые он
+              освещает. Свет, положенный на слой, невидимый камере, выключается
+              целиком, и сфера остаётся тёмной.
+            </p>
+            <p className="mt-6 max-w-[62ch] text-sm leading-[1.75] text-accent">
+              Пересвет лечится не слоями, а отражаемостью самой земли.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
   )

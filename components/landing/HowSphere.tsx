@@ -1,26 +1,31 @@
+'use client'
+
+import { useMemo, useState } from 'react'
 import { buildSphereBlocks } from '@/lib/sphere-geometry'
+import { CONFIG } from '@/lib/config'
+import { Slider } from './Slider'
 
 /**
  * Схема раскладки рисуется теми же данными, что и сама сфера в сцене:
- * функция раскладки вызывается на сервере, её результат проецируется
- * сбоку. Если поменять настройки кладки, схема поедет вместе со сценой.
- * Иллюстрация не может разойтись с тем, что она иллюстрирует.
+ * функция раскладки вызывается прямо здесь, её результат проецируется
+ * сбоку. Ползунки дёргают ту же самую функцию, поэтому схема не может
+ * разойтись с тем, что она иллюстрирует.
  */
-function BrickDiagram() {
-  const blocks = buildSphereBlocks()
+function BrickDiagram({ rings, bond }: { rings: number; bond: boolean }) {
+  const blocks = useMemo(() => buildSphereBlocks({ rings, bond }), [rings, bond])
   const scale = 46
 
   return (
     <svg
       viewBox="-180 -180 360 360"
-      className="h-auto w-full max-w-[26rem]"
-      aria-label="Схема раскладки: кирпичи, разложенные по кольцам сферы, с пропусками на местах окон"
+      className="h-auto w-full"
+      aria-label={`Схема раскладки: ${blocks.length} кирпичей по ${rings} кольцам`}
       role="img"
     >
       <circle
         cx="0"
         cy="0"
-        r={3 * scale}
+        r={CONFIG.sphere.radius * scale}
         fill="none"
         stroke="oklch(30% 0.02 250 / 0.22)"
         strokeWidth="0.75"
@@ -28,9 +33,9 @@ function BrickDiagram() {
       {blocks.map((block) => {
         const [x, y, z] = block.position
         // Вид сбоку: глубина уходит в прозрачность, ближние кирпичи плотнее
-        // Округляем: без этого сервер и браузер печатают дробь разной
-        // длины, и React ругается на несовпадение разметки
-        const depth = Number((((z / 3 + 1) / 2) * 0.5 + 0.06).toFixed(3))
+        const depth = Number(
+          (((z / CONFIG.sphere.radius + 1) / 2) * 0.5 + 0.06).toFixed(3)
+        )
         return (
           <rect
             key={`${block.ring}-${block.index}`}
@@ -48,35 +53,113 @@ function BrickDiagram() {
 }
 
 export function HowSphere() {
-  return (
-    <section className="mx-auto grid max-w-6xl gap-x-16 gap-y-12 px-6 py-28 sm:py-40 lg:grid-cols-[1fr_auto] lg:items-center">
-      <div className="max-w-[46ch]">
-        <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
-          01 / кладка
-        </p>
-        <h2 className="mt-8 text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
-          Сфера собрана кодом
-        </h2>
-        <p className="mt-8 text-sm leading-[1.75] tracking-[0.01em] text-body">
-          Кирпичи раскладываются по кольцам. Чем шире кольцо, тем больше в нём
-          кирпичей: их количество считается от длины окружности, поэтому размер
-          блока остаётся примерно одинаковым и у полюса, и на экваторе. Каждый
-          второй ряд сдвинут на полкирпича, чтобы швы не выстраивались в
-          вертикальные линии.
-        </p>
-        <p className="mt-6 text-sm leading-[1.75] tracking-[0.01em] text-body">
-          Окна тоже не вырезаны. Это просто кирпичи, которые не поставили.
-        </p>
-        <p className="mt-10 border-t border-rule pt-6 text-sm leading-[1.75] tracking-[0.01em] text-accent">
-          Ни одной готовой модели: форма здесь функция, а не файл.
-        </p>
-      </div>
+  const [rings, setRings] = useState(CONFIG.sphere.rings)
+  const [bond, setBond] = useState(true)
 
-      <div className="justify-self-start lg:justify-self-end">
-        <BrickDiagram />
-        <p className="mt-5 max-w-[26rem] text-[11px] leading-relaxed tracking-[0.15em] text-faint">
-          Схема нарисована той же функцией, что раскладывает сферу в сцене
-        </p>
+  const stats = useMemo(() => {
+    const blocks = buildSphereBlocks({ rings, bond })
+    const perRing = new Map<number, number>()
+    for (const block of blocks) {
+      perRing.set(block.ring, (perRing.get(block.ring) ?? 0) + 1)
+    }
+    return {
+      total: blocks.length,
+      counts: [...perRing.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, count]) => count),
+    }
+  }, [rings, bond])
+
+  return (
+    <section className="mx-auto max-w-6xl px-6 py-24 sm:py-32">
+      <p className="text-[11px] uppercase tracking-[0.35em] text-muted">
+        01 / кладка
+      </p>
+
+      <div className="mt-8 grid gap-x-16 gap-y-14 lg:grid-cols-[1fr_24rem] lg:items-start">
+        <div>
+          <h2 className="max-w-[18ch] text-3xl leading-[1.15] tracking-tight text-ink sm:text-5xl">
+            Сфера собрана кодом
+          </h2>
+
+          <p className="mt-8 max-w-[54ch] text-sm leading-[1.75] text-body">
+            Кольца режутся по широте с одинаковым шагом. Сколько кирпичей
+            встанет в кольцо, считается из длины его окружности, делённой на
+            высоту кольца. После сокращения остаётся одна строка:
+          </p>
+
+          <p className="mt-6 border-y border-rule py-4 text-sm tracking-[0.04em] text-ink">
+            count = round(2 · rings · sin θ)
+          </p>
+
+          <p className="mt-6 max-w-[54ch] text-sm leading-[1.75] text-body">
+            θ здесь широта середины кольца. У полюса синус мал и кирпичей
+            выходит девять, на экваторе он равен единице и их двадцать
+            четыре. Ширина кирпича при этом почти не меняется: ради этого всё
+            и затевалось, иначе у полюсов получилась бы мозаика из осколков.
+          </p>
+
+          <p className="mt-6 max-w-[54ch] text-sm leading-[1.75] text-body">
+            Каждый второй ряд сдвинут на полкирпича, то есть на π / count.
+            Выключите перевязку на схеме: швы тут же выстроятся в сплошные
+            меридианы, и кладка станет похожа на дольки арбуза. В рядах с
+            окнами сдвиг, наоборот, отключён принудительно, иначе верхняя
+            пара кирпичей окна съезжает относительно нижней и проём выходит
+            лесенкой.
+          </p>
+
+          <p className="mt-6 max-w-[54ch] text-sm leading-[1.75] text-body">
+            Разворот кирпича задан полным базисом из трёх осей: нормаль
+            наружу, касательная вдоль кольца, третья ось — их векторное
+            произведение. Поворот «из вектора в вектор», которым это делают
+            по привычке, оставляет вращение вокруг нормали незакреплённым:
+            сфера собирается, но кирпичи стоят пьяно.
+          </p>
+
+          <p className="mt-10 max-w-[54ch] border-t border-rule pt-6 text-sm leading-[1.75] text-accent">
+            Ни одной готовой модели: форма здесь функция, а не файл.
+          </p>
+        </div>
+
+        <div className="lg:sticky lg:top-16">
+          <BrickDiagram rings={rings} bond={bond} />
+
+          <div className="mt-8 flex flex-col gap-5">
+            <Slider
+              label="колец"
+              value={rings}
+              min={5}
+              max={20}
+              onChange={setRings}
+            />
+            <div className="flex items-center gap-4">
+              <span className="w-20 shrink-0 text-[11px] uppercase tracking-[0.2em] text-muted">
+                перевязка
+              </span>
+              <button
+                type="button"
+                onClick={() => setBond((current) => !current)}
+                aria-pressed={bond}
+                className="flex-1 border border-rule px-3 py-2 text-left text-sm text-ink transition-colors hover:border-accent"
+              >
+                {bond ? 'со сдвигом' : 'ряд в ряд'}
+              </button>
+            </div>
+          </div>
+
+          <dl className="mt-8 border-t border-rule pt-4 text-[11px] tracking-[0.1em] text-faint">
+            <div className="flex justify-between gap-4 py-1">
+              <dt>кирпичей</dt>
+              <dd className="tabular-nums text-ink">{stats.total}</dd>
+            </div>
+            <div className="flex justify-between gap-4 py-1">
+              <dt>по кольцам</dt>
+              <dd className="text-right tabular-nums text-ink">
+                {stats.counts.join(' · ')}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </div>
     </section>
   )

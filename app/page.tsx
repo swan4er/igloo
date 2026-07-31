@@ -16,6 +16,7 @@ import { HowSphere } from '@/components/landing/HowSphere'
 import { HowSnow } from '@/components/landing/HowSnow'
 import { HowLight } from '@/components/landing/HowLight'
 import { HowScroll } from '@/components/landing/HowScroll'
+import { FrameCost } from '@/components/landing/FrameCost'
 import { Footer } from '@/components/landing/Footer'
 
 export default function Home() {
@@ -45,6 +46,7 @@ export default function Home() {
         <HowSnow />
         <HowLight />
         <HowScroll />
+        <FrameCost />
         <Footer />
       </div>
     </main>

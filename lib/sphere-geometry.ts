@@ -25,6 +25,14 @@ export type SphereOptions = {
   holeRings: number
   /** Ширина бокового окна в кирпичах */
   holeWidth: number
+  /**
+   * Сдвигать ли каждый второй ряд на полкирпича.
+   *
+   * В сцене перевязка нужна всегда. Выключается она только на схеме в
+   * лендинге, чтобы можно было увидеть, во что превращается кладка без
+   * неё: сплошные вертикальные швы от полюса до полюса.
+   */
+  bond: boolean
 }
 
 /**
@@ -115,6 +123,7 @@ export function buildSphereBlocks(
   const rings = options.rings ?? CONFIG.sphere.rings
   const gap = options.gap ?? CONFIG.sphere.gap
   const thickness = options.thickness ?? CONFIG.sphere.thickness
+  const bond = options.bond ?? true
   const holeOptions = {
     polarHoles: options.polarHoles ?? CONFIG.holes.polar,
     sideHoles: options.sideHoles ?? CONFIG.holes.sides,
@@ -144,7 +153,8 @@ export function buildSphereBlocks(
      * это незаметно.
      */
     const windowRing = isWindowRing(ring, rings, holeOptions.holeRings)
-    const phaseShift = windowRing ? 0 : ((ring % 2) * Math.PI) / count
+    const phaseShift =
+      windowRing || !bond ? 0 : ((ring % 2) * Math.PI) / count
     const holes = holeIndices(ring, rings, count, holeOptions)
 
     for (let index = 0; index < count; index++) {
