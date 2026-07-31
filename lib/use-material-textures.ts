@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { useThree } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei'
 import { NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three'
 import { CONFIG } from './config'
@@ -13,6 +14,7 @@ import { useSceneStore } from './store'
  */
 export function useMaterialTextures(name: string, repeat: number) {
   const quality = useSceneStore((state) => state.quality)
+  const maxAnisotropy = useThree((state) => state.gl.capabilities.getMaxAnisotropy())
   const size =
     quality === 'high' ? CONFIG.quality.textureSize : CONFIG.low.textureSize
   const base = `/textures/${name}-${size}`
@@ -35,9 +37,17 @@ export function useMaterialTextures(name: string, repeat: number) {
       texture.wrapS = RepeatWrapping
       texture.wrapT = RepeatWrapping
       texture.repeat.set(repeat, repeat)
+      /*
+       * Анизотропная фильтрация. Без неё земля мылится, и никакое
+       * разрешение текстуры не спасает: поверхность видна под очень
+       * скользящим углом, и видеокарта берёт слишком размытый уровень
+       * уменьшенной копии. Это первое, что нужно проверять, когда
+       * «текстуры 4K, а всё равно мыло».
+       */
+      texture.anisotropy = maxAnisotropy
       texture.needsUpdate = true
     }
-  }, [textures, repeat])
+  }, [textures, repeat, maxAnisotropy])
 
   return textures
 }

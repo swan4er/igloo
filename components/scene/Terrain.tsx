@@ -16,6 +16,21 @@ import { useSceneStore } from '@/lib/store'
 import { SnowCanvas } from '@/lib/snow-canvas'
 import { useMaterialTextures } from '@/lib/use-material-textures'
 
+/**
+ * Колокол с конечным радиусом: плавный купол внутри и ровно ноль за
+ * его пределами.
+ *
+ * Обычная гауссова кривая для этого не годится: у неё бесконечный
+ * хвост, и гора в сотне метров всё равно приподнимает землю под
+ * сферой. Из-за такого хвоста объект однажды почти утонул в снегу.
+ */
+function bell(distanceSquared: number, radius: number): number {
+  const t = distanceSquared / (radius * radius)
+  if (t >= 1) return 0
+  const falloff = 1 - t
+  return falloff * falloff
+}
+
 /** Детерминированный генератор для шума: не Math.random */
 function seededRandom(seed: number): () => number {
   let state = seed >>> 0
@@ -83,37 +98,55 @@ export function Terrain() {
       geometry.setAttribute('uv1', geometry.attributes.uv)
     }
 
-    const noise2D = createNoise2D(seededRandom(1337))
+    const noise2D = createNoise2D(seededRandom(CONFIG.relief.seed))
     const position = geometry.attributes.position
-
     const halfSize = CONFIG.terrain.planeSize / 2
 
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i)
-      const y = position.getY(i)
-
       /*
-       * Одно непрерывное поле: слои шума считаются одинаково везде.
-       * Крупные волны задают форму местности, мелкие дают рябь наста.
+       * Плоскость лежит горизонтально, повёрнутая на прямой угол,
+       * поэтому её вторая координата — это глубина сцены, мировая Z.
        */
+      const z = position.getY(i)
+
+      // Мелкий шум: фактура наста, одинаковая по всей равнине
       let height = 0
       for (const layer of CONFIG.relief.layers) {
-        height += noise2D(x * layer.scale, y * layer.scale) * layer.height
+        height += noise2D(x * layer.scale, z * layer.scale) * layer.height
       }
 
       /*
-       * Единственное, что меняется по площади, — амплитуда. В середине
-       * снег почти ровный, чтобы сфера стояла не на склоне, а к краю
-       * холмы плавно вырастают. Кривая гладкая, без порогов: любое
-       * «если дальше такого-то расстояния» оставляет на земле шов.
+       * Рябь спокойнее в середине и сильнее у горизонта. Кривая
+       * гладкая, без порогов: любое «если дальше такого-то расстояния»
+       * оставляет на земле шов.
        */
-      const distance = Math.min(1, Math.hypot(x, y) / halfSize)
+      const distance = Math.min(1, Math.hypot(x, z) / halfSize)
       const eased = distance * distance * (3 - 2 * distance)
-      const amplitude =
-        CONFIG.relief.centerFlatness +
-        eased * eased * CONFIG.relief.edgeGain
+      height *=
+        CONFIG.relief.centerFlatness + eased * eased * CONFIG.relief.edgeGain
 
-      position.setZ(i, height * amplitude)
+      /*
+       * Крупные формы расставлены вручную. Каждая дюна — колокол:
+       * плавный холм без единого излома, поэтому соседние дюны
+       * складываются без швов и стыков.
+       *
+       * Воронка делается вычитанием такого же колокола поменьше:
+       * остаётся кольцевой вал с углублением в середине.
+       */
+      for (const dune of CONFIG.relief.dunes) {
+        const dx = x - dune.x
+        const dz = z - dune.z
+        const distanceSquared = dx * dx + dz * dz
+
+        height += dune.height * bell(distanceSquared, dune.radius)
+
+        if (dune.crater > 0) {
+          height -= dune.crater * bell(distanceSquared, dune.radius * 0.42)
+        }
+      }
+
+      position.setZ(i, height)
     }
 
     position.needsUpdate = true
