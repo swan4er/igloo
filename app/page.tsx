@@ -11,6 +11,11 @@ import { GroundFog } from '@/components/scene/GroundFog'
 import { Effects } from '@/components/scene/Effects'
 import { Hud } from '@/components/hud/Hud'
 import { useScrollProgress } from '@/lib/scroll-progress'
+import { HowSphere } from '@/components/landing/HowSphere'
+import { HowSnow } from '@/components/landing/HowSnow'
+import { HowLight } from '@/components/landing/HowLight'
+import { HowScroll } from '@/components/landing/HowScroll'
+import { Footer } from '@/components/landing/Footer'
 
 export default function Home() {
   const sectionRef = useRef<HTMLElement>(null)
@@ -34,11 +39,13 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="flex h-screen items-center justify-center bg-[#0b0e12]">
-        <p className="text-sm tracking-[0.3em] text-slate-400">
-          ЗДЕСЬ БУДЕТ ЛЕНДИНГ
-        </p>
-      </section>
+      <div className="relative bg-[#0b0e12]">
+        <HowSphere />
+        <HowSnow />
+        <HowLight />
+        <HowScroll />
+        <Footer />
+      </div>
     </main>
   )
 }
